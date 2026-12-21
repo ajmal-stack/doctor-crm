@@ -1,0 +1,23 @@
+{
+  "name": "doctor-crm-monorepo",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "start": "turbo run start",
+    "lint": "turbo run lint",
+    "check-types": "turbo run check-types"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.17",
+    "typescript": "^5"
+  },
+  "packageManager": "npm@12.2.3",
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}
