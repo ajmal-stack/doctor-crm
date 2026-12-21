@@ -1,12 +1,13 @@
 "use client";
 
 import {
-  CalendarOutlined,
+  AuditOutlined,
+  BankOutlined,
   CheckCircleOutlined,
   DatabaseOutlined,
   MedicineBoxOutlined,
+  SafetyCertificateOutlined,
   TeamOutlined,
-  UserOutlined,
 } from "@ant-design/icons";
 import { Alert, Button, Card, Col, Row, Space, Statistic, Tag, Typography } from "antd";
 
@@ -26,7 +27,7 @@ export function CrmOverview({ supabaseConfigured }: { supabaseConfigured: boolea
                 Doctor CRM
               </Title>
               <Text type="secondary">
-                Clinical Practice &amp; Patient Relationship Workspace
+                Multi-Tenant Clinical Practice SaaS Workspace
               </Text>
             </div>
           </Space>
@@ -54,17 +55,17 @@ export function CrmOverview({ supabaseConfigured }: { supabaseConfigured: boolea
           <Col xs={24} sm={12} lg={6}>
             <Card>
               <Statistic
-                title="Doctors"
-                value={0}
-                prefix={<UserOutlined />}
+                title="Foundation Tables"
+                value={7}
+                prefix={<DatabaseOutlined />}
               />
             </Card>
           </Col>
           <Col xs={24} sm={12} lg={6}>
             <Card>
               <Statistic
-                title="Patients"
-                value={0}
+                title="Clinic RBAC Roles"
+                value={4}
                 prefix={<TeamOutlined />}
               />
             </Card>
@@ -72,36 +73,39 @@ export function CrmOverview({ supabaseConfigured }: { supabaseConfigured: boolea
           <Col xs={24} sm={12} lg={6}>
             <Card>
               <Statistic
-                title="Appointments"
-                value={0}
-                prefix={<CalendarOutlined />}
+                title="RLS Protected"
+                value="100%"
+                prefix={<SafetyCertificateOutlined />}
               />
             </Card>
           </Col>
           <Col xs={24} sm={12} lg={6}>
             <Card>
               <Statistic
-                title="Schema Tables"
-                value={5}
-                prefix={<DatabaseOutlined />}
+                title="Audit & Settings"
+                value="Active"
+                prefix={<AuditOutlined />}
               />
             </Card>
           </Col>
         </Row>
 
         <Card
-          title="Workspace Setup Status"
+          title="Phase 2.1 Database Foundation"
           extra={
-            <Button type="primary" icon={<CheckCircleOutlined />}>
-              Foundation Ready
+            <Button type="primary" icon={<CheckCircleOutlined />} iconPlacement="start">
+              <BankOutlined className="hidden" />
+              Schema Verified
             </Button>
           }
         >
           <Paragraph className="!mb-0 text-slate-600">
             Monorepo configured with Turborepo, shared TypeScript config, Tailwind CSS v4 CSS layers,
-            Ant Design SSR registry, Supabase SSR helpers, and the initial clinical CRM SQL migration
-            (<Text code>profiles</Text>, <Text code>doctors</Text>, <Text code>patients</Text>,{" "}
-            <Text code>appointments</Text>, <Text code>interactions</Text>).
+            Ant Design SSR registry, Supabase SSR helpers, and the Phase 2.1 multi-tenant foundation
+            schema (<Text code>profiles</Text>, <Text code>clinics</Text>,{" "}
+            <Text code>clinic_members</Text>, <Text code>platform_admins</Text>,{" "}
+            <Text code>clinic_invitations</Text>, <Text code>clinic_settings</Text>,{" "}
+            <Text code>audit_logs</Text>).
           </Paragraph>
         </Card>
       </div>

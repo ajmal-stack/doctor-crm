@@ -14,267 +14,269 @@ export type Database = {
   }
   public: {
     Tables: {
-      appointments: {
+      audit_logs: {
         Row: {
+          action: string
+          actor_id: string | null
+          clinic_id: string | null
           created_at: string
-          created_by: string
-          doctor_id: number
-          duration_minutes: number
-          id: number
-          notes: string | null
-          patient_id: number
-          reason: string | null
-          scheduled_at: string
-          status: string
-          updated_at: string
-          visit_type: string
+          entity_id: string | null
+          entity_type: string
+          id: string
+          metadata: NonNullable<Json>
         }
         ComputedFields: never
         Insert: {
+          action: string
+          actor_id?: string | null
+          clinic_id?: string | null
           created_at?: string
-          created_by?: string
-          doctor_id: number
-          duration_minutes?: number
-          id?: never
-          notes?: string | null
-          patient_id: number
-          reason?: string | null
-          scheduled_at: string
-          status?: string
-          updated_at?: string
-          visit_type?: string
+          entity_id?: string | null
+          entity_type: string
+          id?: string
+          metadata?: NonNullable<Json>
         }
         Update: {
+          action?: string
+          actor_id?: string | null
+          clinic_id?: string | null
           created_at?: string
-          created_by?: string
-          doctor_id?: number
-          duration_minutes?: number
-          id?: never
-          notes?: string | null
-          patient_id?: number
-          reason?: string | null
-          scheduled_at?: string
-          status?: string
-          updated_at?: string
-          visit_type?: string
+          entity_id?: string | null
+          entity_type?: string
+          id?: string
+          metadata?: NonNullable<Json>
         }
         Relationships: [
           {
-            foreignKeyName: "appointments_created_by_fkey"
-            columns: ["created_by"]
+            foreignKeyName: "audit_logs_actor_id_fkey"
+            columns: ["actor_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "appointments_doctor_id_fkey"
-            columns: ["doctor_id"]
+            foreignKeyName: "audit_logs_clinic_id_fkey"
+            columns: ["clinic_id"]
             isOneToOne: false
-            referencedRelation: "doctors"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "appointments_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
+            referencedRelation: "clinics"
             referencedColumns: ["id"]
           },
         ]
       }
-      doctors: {
+      clinic_invitations: {
         Row: {
-          consultation_fee: number
+          clinic_id: string
           created_at: string
-          created_by: string
-          email: string | null
-          full_name: string
-          id: number
-          is_active: boolean
-          license_number: string | null
-          phone: string | null
-          specialty: string
-          updated_at: string
-          user_id: string | null
+          email: string
+          expires_at: string
+          id: string
+          invited_by: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["invitation_status"]
+          token_hash: string
         }
         ComputedFields: never
         Insert: {
-          consultation_fee?: number
+          clinic_id: string
           created_at?: string
-          created_by?: string
-          email?: string | null
-          full_name: string
-          id?: never
-          is_active?: boolean
-          license_number?: string | null
-          phone?: string | null
-          specialty: string
-          updated_at?: string
-          user_id?: string | null
+          email: string
+          expires_at?: string
+          id?: string
+          invited_by?: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status?: Database["public"]["Enums"]["invitation_status"]
+          token_hash: string
         }
         Update: {
-          consultation_fee?: number
+          clinic_id?: string
           created_at?: string
-          created_by?: string
-          email?: string | null
-          full_name?: string
-          id?: never
-          is_active?: boolean
-          license_number?: string | null
-          phone?: string | null
-          specialty?: string
-          updated_at?: string
-          user_id?: string | null
+          email?: string
+          expires_at?: string
+          id?: string
+          invited_by?: string
+          role?: Database["public"]["Enums"]["clinic_role"]
+          status?: Database["public"]["Enums"]["invitation_status"]
+          token_hash?: string
         }
         Relationships: [
           {
-            foreignKeyName: "doctors_created_by_fkey"
+            foreignKeyName: "clinic_invitations_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinic_invitations_invited_by_fkey"
+            columns: ["invited_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clinic_members: {
+        Row: {
+          clinic_id: string
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["clinic_member_status"]
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          clinic_id: string
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status?: Database["public"]["Enums"]["clinic_member_status"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          clinic_id?: string
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["clinic_role"]
+          status?: Database["public"]["Enums"]["clinic_member_status"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinic_members_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinic_members_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clinic_settings: {
+        Row: {
+          appointment_duration: number
+          clinic_id: string
+          currency: string
+          logo_url: string | null
+          online_booking_enabled: boolean
+          timezone: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          appointment_duration?: number
+          clinic_id: string
+          currency?: string
+          logo_url?: string | null
+          online_booking_enabled?: boolean
+          timezone?: string
+          updated_at?: string
+        }
+        Update: {
+          appointment_duration?: number
+          clinic_id?: string
+          currency?: string
+          logo_url?: string | null
+          online_booking_enabled?: boolean
+          timezone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinic_settings_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: true
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clinics: {
+        Row: {
+          address: string | null
+          city: string | null
+          created_at: string
+          created_by: string
+          email: string | null
+          id: string
+          name: string
+          phone: string | null
+          pincode: string | null
+          slug: string
+          state: string | null
+          status: Database["public"]["Enums"]["clinic_status"]
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          address?: string | null
+          city?: string | null
+          created_at?: string
+          created_by?: string
+          email?: string | null
+          id?: string
+          name: string
+          phone?: string | null
+          pincode?: string | null
+          slug: string
+          state?: string | null
+          status?: Database["public"]["Enums"]["clinic_status"]
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          city?: string | null
+          created_at?: string
+          created_by?: string
+          email?: string | null
+          id?: string
+          name?: string
+          phone?: string | null
+          pincode?: string | null
+          slug?: string
+          state?: string | null
+          status?: Database["public"]["Enums"]["clinic_status"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinics_created_by_fkey"
             columns: ["created_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+        ]
+      }
+      platform_admins: {
+        Row: {
+          created_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: [
           {
-            foreignKeyName: "doctors_user_id_fkey"
+            foreignKeyName: "platform_admins_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: true
             referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      interactions: {
-        Row: {
-          appointment_id: number | null
-          channel: string
-          created_at: string
-          created_by: string
-          direction: string
-          doctor_id: number | null
-          follow_up_at: string | null
-          id: number
-          patient_id: number
-          subject: string | null
-          summary: string
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          appointment_id?: number | null
-          channel: string
-          created_at?: string
-          created_by?: string
-          direction?: string
-          doctor_id?: number | null
-          follow_up_at?: string | null
-          id?: never
-          patient_id: number
-          subject?: string | null
-          summary: string
-          updated_at?: string
-        }
-        Update: {
-          appointment_id?: number | null
-          channel?: string
-          created_at?: string
-          created_by?: string
-          direction?: string
-          doctor_id?: number | null
-          follow_up_at?: string | null
-          id?: never
-          patient_id?: number
-          subject?: string | null
-          summary?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "interactions_appointment_id_fkey"
-            columns: ["appointment_id"]
-            isOneToOne: false
-            referencedRelation: "appointments"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "interactions_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "interactions_doctor_id_fkey"
-            columns: ["doctor_id"]
-            isOneToOne: false
-            referencedRelation: "doctors"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "interactions_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      patients: {
-        Row: {
-          created_at: string
-          created_by: string
-          date_of_birth: string | null
-          email: string | null
-          full_name: string
-          gender: string | null
-          id: number
-          lead_status: string
-          notes: string | null
-          phone: string | null
-          primary_doctor_id: number | null
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          created_by?: string
-          date_of_birth?: string | null
-          email?: string | null
-          full_name: string
-          gender?: string | null
-          id?: never
-          lead_status?: string
-          notes?: string | null
-          phone?: string | null
-          primary_doctor_id?: number | null
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          created_by?: string
-          date_of_birth?: string | null
-          email?: string | null
-          full_name?: string
-          gender?: string | null
-          id?: never
-          lead_status?: string
-          notes?: string | null
-          phone?: string | null
-          primary_doctor_id?: number | null
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "patients_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "patients_primary_doctor_id_fkey"
-            columns: ["primary_doctor_id"]
-            isOneToOne: false
-            referencedRelation: "doctors"
             referencedColumns: ["id"]
           },
         ]
@@ -283,32 +285,26 @@ export type Database = {
         Row: {
           avatar_url: string | null
           created_at: string
-          email: string | null
           full_name: string
           id: string
           phone: string | null
-          role: string
           updated_at: string
         }
         ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
-          email?: string | null
           full_name?: string
           id: string
           phone?: string | null
-          role?: string
           updated_at?: string
         }
         Update: {
           avatar_url?: string | null
           created_at?: string
-          email?: string | null
           full_name?: string
           id?: string
           phone?: string | null
-          role?: string
           updated_at?: string
         }
         Relationships: []
@@ -318,10 +314,45 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      create_clinic_with_owner: {
+        Args: {
+          p_address?: string
+          p_city?: string
+          p_email?: string
+          p_name: string
+          p_phone?: string
+          p_pincode?: string
+          p_slug: string
+          p_state?: string
+        }
+        Returns: {
+          address: string | null
+          city: string | null
+          created_at: string
+          created_by: string
+          email: string | null
+          id: string
+          name: string
+          phone: string | null
+          pincode: string | null
+          slug: string
+          state: string | null
+          status: Database["public"]["Enums"]["clinic_status"]
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "clinics"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
     }
     Enums: {
-      [_ in never]: never
+      clinic_member_status: "active" | "inactive" | "suspended"
+      clinic_role: "owner" | "manager" | "doctor" | "receptionist"
+      clinic_status: "active" | "inactive" | "suspended"
+      invitation_status: "pending" | "accepted" | "revoked" | "expired"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -448,6 +479,11 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      clinic_member_status: ["active", "inactive", "suspended"],
+      clinic_role: ["owner", "manager", "doctor", "receptionist"],
+      clinic_status: ["active", "inactive", "suspended"],
+      invitation_status: ["pending", "accepted", "revoked", "expired"],
+    },
   },
 } as const
