@@ -6,9 +6,18 @@ import {
   MedicineBoxOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
-import { Alert, Card, Descriptions, Space, Tag, Typography } from "antd";
-import type { ClinicMembershipSummary } from "@/lib/auth/guards";
+import { Alert, Button, Card, Descriptions, Space, Tag, Typography } from "antd";
+import Link from "next/link";
+import {
+  type ClinicMembershipSummary,
+  selectActiveMembership,
+} from "@/lib/auth/clinic-context";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
+import {
+  type ClinicRole,
+  getClinicRoleLabel,
+  hasClinicPermission,
+} from "@/lib/rbac/permissions";
 import { LogoutButton } from "./logout-button";
 
 const { Paragraph, Text, Title } = Typography;
@@ -17,14 +26,24 @@ export function DashboardPlaceholder({
   fullName,
   email,
   memberships,
+  selectedClinicId,
+  currentRole,
   justCreated = false,
+  joinedSlug = null,
 }: {
   fullName: string;
   email: string;
   memberships: ClinicMembershipSummary[];
+  selectedClinicId?: string;
+  currentRole: ClinicRole;
   justCreated?: boolean;
+  joinedSlug?: string | null;
 }) {
-  const primaryClinic = memberships[0]?.clinics;
+  const activeMembership =
+    selectActiveMembership(memberships, selectedClinicId) ?? memberships[0];
+  const primaryClinic = activeMembership?.clinics;
+  const activeRole = activeMembership?.role ?? currentRole;
+  const canViewStaff = hasClinicPermission(activeRole, "staff.view");
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6 sm:py-10">
@@ -35,16 +54,32 @@ export function DashboardPlaceholder({
               <MedicineBoxOutlined className="text-xl" />
             </div>
             <div>
-              <Title level={3} className="!mb-0">
-                {primaryClinic?.name ?? "Clinic Workspace"}
-              </Title>
+              <div className="flex flex-wrap items-center gap-2">
+                <Title level={3} className="!mb-0">
+                  {primaryClinic?.name ?? "Clinic Workspace"}
+                </Title>
+                <Tag className="m-0 border-teal-300 bg-teal-50 text-teal-900">
+                  {getClinicRoleLabel(activeRole)}
+                </Tag>
+              </div>
               <Text type="secondary">
                 Signed in as {fullName || email}
               </Text>
             </div>
           </Space>
 
-          <LogoutButton />
+          <div className="flex flex-wrap items-center gap-2">
+            {canViewStaff && primaryClinic && (
+              <Link
+                href={`/dashboard/staff?clinic=${encodeURIComponent(primaryClinic.id)}`}
+              >
+                <Button type="primary" icon={<TeamOutlined />}>
+                  Staff Management
+                </Button>
+              </Link>
+            )}
+            <LogoutButton />
+          </div>
         </div>
 
         {justCreated ? (
@@ -55,13 +90,21 @@ export function DashboardPlaceholder({
             title="Clinic workspace created successfully"
             description={`${primaryClinic?.name ?? "Your clinic"} has been provisioned with owner membership, clinic preferences, and audit logging.`}
           />
+        ) : joinedSlug ? (
+          <Alert
+            type="success"
+            showIcon
+            icon={<CheckCircleOutlined />}
+            title={`Joined ${primaryClinic?.name ?? joinedSlug} successfully`}
+            description={`Your ${getClinicRoleLabel(activeRole)} membership is active.`}
+          />
         ) : (
           <Alert
             type="success"
             showIcon
             icon={<DashboardOutlined />}
-            title="Protected dashboard placeholder (Phase 2.4+)"
-            description="Authentication, clinic onboarding, and clinic membership verification passed. Clinical dashboards, RBAC management, patient CRM, appointments, and live queue views will be implemented in subsequent phases."
+            title="Clinic workspace active"
+            description="Authentication, clinic membership, and role-based authorization are active. Full clinical modules and dashboard shell arrive in subsequent phases."
           />
         )}
 
@@ -91,11 +134,16 @@ export function DashboardPlaceholder({
                 clinic?.state,
                 clinic?.pincode,
               ].filter(Boolean);
+              const isSelected = clinic?.id === primaryClinic?.id;
 
               return (
                 <li
                   key={membership.id}
-                  className="rounded-xl border border-slate-200 bg-white p-4"
+                  className={
+                    isSelected
+                      ? "rounded-xl border border-teal-300 bg-white p-4 shadow-xs"
+                      : "rounded-xl border border-slate-200 bg-white p-4"
+                  }
                 >
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -103,12 +151,32 @@ export function DashboardPlaceholder({
                         {clinic?.name ?? "Clinic"}
                       </Text>
                       {clinic?.slug && (
-                        <Text type="secondary" className="ml-2 font-mono text-xs">
+                        <Text
+                          type="secondary"
+                          className="ml-2 font-mono text-xs"
+                        >
                           /{clinic.slug}
                         </Text>
                       )}
                     </div>
                     <Space size="small">
+                      {memberships.length > 1 && clinic && !isSelected && (
+                        <Link
+                          href={`/dashboard?clinic=${encodeURIComponent(clinic.id)}`}
+                        >
+                          <Button size="small">Switch</Button>
+                        </Link>
+                      )}
+                      {hasClinicPermission(membership.role, "staff.view") &&
+                        clinic && (
+                          <Link
+                            href={`/dashboard/staff?clinic=${encodeURIComponent(clinic.id)}`}
+                          >
+                            <Button size="small" icon={<TeamOutlined />}>
+                              Staff
+                            </Button>
+                          </Link>
+                        )}
                       <Tag className="m-0 border-teal-300 bg-teal-50 text-teal-800">
                         {membership.role}
                       </Tag>

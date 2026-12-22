@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DashboardPlaceholder } from "@/components/auth/dashboard-placeholder";
-import { requireClinicMembership } from "@/lib/auth/guards";
+import { requireActiveClinicMembership } from "@/lib/auth/guards";
+import { isValidUuid } from "@/lib/rbac/invitations";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +20,15 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { supabase, user, memberships } = await requireClinicMembership();
   const params = await searchParams;
+  const clinicParam = getSingleParam(params.clinic);
+  const requestedClinicId = isValidUuid(clinicParam) ? clinicParam : null;
+
+  const { supabase, user, memberships, clinic, role } =
+    await requireActiveClinicMembership("/dashboard", requestedClinicId);
+
   const justCreated = getSingleParam(params.created) === "1";
+  const joinedSlug = getSingleParam(params.joined) ?? null;
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -39,7 +46,10 @@ export default async function DashboardPage({
       fullName={profile?.full_name || fallbackName}
       email={user.email ?? ""}
       memberships={memberships}
+      selectedClinicId={clinic.id}
+      currentRole={role}
       justCreated={justCreated}
+      joinedSlug={joinedSlug}
     />
   );
 }

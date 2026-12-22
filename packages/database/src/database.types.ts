@@ -65,40 +65,59 @@ export type Database = {
       }
       clinic_invitations: {
         Row: {
+          accepted_at: string | null
+          accepted_by: string | null
           clinic_id: string
           created_at: string
           email: string
           expires_at: string
           id: string
           invited_by: string
+          revoked_at: string | null
+          revoked_by: string | null
           role: Database["public"]["Enums"]["clinic_role"]
           status: Database["public"]["Enums"]["invitation_status"]
           token_hash: string
         }
         ComputedFields: never
         Insert: {
+          accepted_at?: string | null
+          accepted_by?: string | null
           clinic_id: string
           created_at?: string
           email: string
           expires_at?: string
           id?: string
           invited_by?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
           role: Database["public"]["Enums"]["clinic_role"]
           status?: Database["public"]["Enums"]["invitation_status"]
           token_hash: string
         }
         Update: {
+          accepted_at?: string | null
+          accepted_by?: string | null
           clinic_id?: string
           created_at?: string
           email?: string
           expires_at?: string
           id?: string
           invited_by?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
           role?: Database["public"]["Enums"]["clinic_role"]
           status?: Database["public"]["Enums"]["invitation_status"]
           token_hash?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "clinic_invitations_accepted_by_fkey"
+            columns: ["accepted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "clinic_invitations_clinic_id_fkey"
             columns: ["clinic_id"]
@@ -109,6 +128,13 @@ export type Database = {
           {
             foreignKeyName: "clinic_invitations_invited_by_fkey"
             columns: ["invited_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinic_invitations_revoked_by_fkey"
+            columns: ["revoked_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -320,9 +346,38 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_clinic_invitation: {
+        Args: { p_token_hash: string }
+        Returns: {
+          clinic_id: string
+          clinic_name: string
+          clinic_slug: string
+          membership_id: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["clinic_member_status"]
+        }[]
+      }
       check_clinic_slug_available: {
         Args: { p_slug: string }
         Returns: boolean
+      }
+      create_clinic_invitation: {
+        Args: {
+          p_clinic_id: string
+          p_email: string
+          p_expires_in_hours?: number
+          p_role: Database["public"]["Enums"]["clinic_role"]
+          p_token_hash: string
+        }
+        Returns: {
+          clinic_id: string
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["invitation_status"]
+        }[]
       }
       create_clinic_with_owner: {
         Args: {
@@ -364,6 +419,87 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      get_clinic_staff_directory: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          avatar_url: string
+          clinic_id: string
+          email: string
+          full_name: string
+          joined_at: string
+          membership_id: string
+          phone: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["clinic_member_status"]
+          updated_at: string
+          user_id: string
+        }[]
+      }
+      inspect_clinic_invitation: {
+        Args: { p_token_hash: string }
+        Returns: {
+          clinic_name: string
+          clinic_slug: string
+          expires_at: string
+          invitation_state: string
+          role: Database["public"]["Enums"]["clinic_role"]
+        }[]
+      }
+      regenerate_clinic_invitation: {
+        Args: {
+          p_expires_in_hours?: number
+          p_invitation_id: string
+          p_new_token_hash: string
+        }
+        Returns: {
+          clinic_id: string
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["invitation_status"]
+        }[]
+      }
+      revoke_clinic_invitation: {
+        Args: { p_invitation_id: string }
+        Returns: {
+          clinic_id: string
+          email: string
+          id: string
+          revoked_at: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["invitation_status"]
+        }[]
+      }
+      update_clinic_member_role: {
+        Args: {
+          p_membership_id: string
+          p_new_role: Database["public"]["Enums"]["clinic_role"]
+        }
+        Returns: {
+          clinic_id: string
+          id: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["clinic_member_status"]
+          updated_at: string
+          user_id: string
+        }[]
+      }
+      update_clinic_member_status: {
+        Args: {
+          p_membership_id: string
+          p_new_status: Database["public"]["Enums"]["clinic_member_status"]
+        }
+        Returns: {
+          clinic_id: string
+          id: string
+          role: Database["public"]["Enums"]["clinic_role"]
+          status: Database["public"]["Enums"]["clinic_member_status"]
+          updated_at: string
+          user_id: string
+        }[]
       }
     }
     Enums: {
@@ -505,4 +641,3 @@ export const Constants = {
     },
   },
 } as const
-

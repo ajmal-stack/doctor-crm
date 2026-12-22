@@ -2,56 +2,57 @@ import type { Database, Tables } from "@doctor-crm/database";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import {
+  type ClinicPermission,
+  type ClinicRole,
+  hasClinicPermission,
+} from "@/lib/rbac/permissions";
 import { createClient } from "@/lib/supabase/server";
+import {
+  type ClinicAccessState,
+  type ClinicMembershipSummary,
+  type ClinicSettingsSummary,
+  type ClinicSummary,
+  selectActiveMembership,
+} from "./clinic-context";
 import { sanitizeRedirectPath } from "./redirects";
 
+export type {
+  ClinicAccessState,
+  ClinicMembershipSummary,
+  ClinicSettingsSummary,
+  ClinicSummary,
+};
+export { selectActiveMembership };
+
 export const RECOVERY_FLOW_COOKIE = "dc_recovery_flow";
+export const INVITE_CONTEXT_COOKIE = "dc_pending_invite";
 
-export type ClinicSettingsSummary = Pick<
-  Tables<"clinic_settings">,
-  | "clinic_id"
-  | "timezone"
-  | "currency"
-  | "appointment_duration"
-  | "online_booking_enabled"
->;
-
-export type ClinicSummary = Pick<
-  Tables<"clinics">,
-  | "id"
-  | "name"
-  | "slug"
-  | "status"
-  | "phone"
-  | "email"
-  | "address"
-  | "city"
-  | "state"
-  | "pincode"
-  | "created_by"
-  | "onboarding_idempotency_key"
-> & {
-  clinic_settings: ClinicSettingsSummary | null;
-};
-
-export type ClinicMembershipSummary = Pick<
-  Tables<"clinic_members">,
-  "id" | "clinic_id" | "role" | "status"
-> & {
-  clinics: ClinicSummary | null;
-};
-
-export interface ClinicAccessState {
-  status: "active" | "restricted" | "none";
-  activeMemberships: ClinicMembershipSummary[];
-  restrictedMemberships: ClinicMembershipSummary[];
-}
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 
 export interface RecoverySessionState {
   isRecovery: boolean;
   isOrdinaryAuthenticatedSession: boolean;
   user: User | null;
   supabase: SupabaseClient<Database>;
+}
+
+export interface ActiveClinicContext {
+  supabase: SupabaseClient<Database>;
+  user: User;
+  memberships: ClinicMembershipSummary[];
+  membership: ClinicMembershipSummary;
+  clinic: ClinicSummary;
+  role: ClinicRole;
+}
+
+export interface ClinicAccessContext {
+  supabase: SupabaseClient<Database>;
+  user: User;
+  accessState: ClinicAccessState;
+  membership: ClinicMembershipSummary | null;
+  clinic: ClinicSummary | null;
+  role: ClinicRole | null;
 }
 
 function extractAmrMethods(amr: unknown): string[] {
@@ -74,7 +75,7 @@ function extractAmrMethods(amr: unknown): string[] {
     .filter((method): method is string => Boolean(method));
 }
 
-export async function getAuthenticatedSessionUser() {
+export async function getCurrentUser() {
   const supabase = await createClient();
   const {
     data: { user },
@@ -88,13 +89,24 @@ export async function getAuthenticatedSessionUser() {
   return { supabase, user };
 }
 
+export const getAuthenticatedSessionUser = getCurrentUser;
+
+export async function getPendingInviteHashFromCookie(): Promise<string | null> {
+  const cookieStore = await cookies();
+  const value = cookieStore.get(INVITE_CONTEXT_COOKIE)?.value?.trim().toLowerCase();
+  if (!value || !SHA256_HEX_PATTERN.test(value)) {
+    return null;
+  }
+  return value;
+}
+
 /**
  * Distinguishes a genuine password recovery session (established via /auth/confirm
  * with type=recovery or /auth/callback with PKCE redirectType=recovery) from an
  * ordinary password-authenticated session.
  */
 export async function getRecoverySessionState(): Promise<RecoverySessionState> {
-  const { supabase, user } = await getAuthenticatedSessionUser();
+  const { supabase, user } = await getCurrentUser();
 
   if (!user) {
     return {
@@ -203,16 +215,20 @@ export async function getClinicAccessState(
   const activeMemberships = normalized.filter(
     (membership) =>
       membership.status === "active" &&
-      membership.clinics?.status === "active"
+      membership.clinics !== null &&
+      membership.clinics.status === "active"
   );
 
+  // If a membership row has status='active' but the related clinic is null (blocked by
+  // RLS because clinics.status <> 'active') or non-active, treat it as restricted access
+  // rather than onboarding eligibility.
   const restrictedMemberships = normalized.filter(
     (membership) =>
       membership.status === "inactive" ||
       membership.status === "suspended" ||
       (membership.status === "active" &&
-        membership.clinics !== null &&
-        membership.clinics.status !== "active")
+        (membership.clinics === null ||
+          membership.clinics.status !== "active"))
   );
 
   if (activeMemberships.length > 0) {
@@ -238,6 +254,39 @@ export async function getClinicAccessState(
   };
 }
 
+export async function getClinicMembership(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  clinicId?: string | null
+): Promise<ClinicMembershipSummary | null> {
+  const accessState = await getClinicAccessState(supabase, userId);
+  return selectActiveMembership(accessState.activeMemberships, clinicId);
+}
+
+export async function getClinicAccessContext(
+  clinicId?: string | null
+): Promise<ClinicAccessContext | null> {
+  const { supabase, user } = await getCurrentUser();
+  if (!user || !user.email_confirmed_at) {
+    return null;
+  }
+
+  const accessState = await getClinicAccessState(supabase, user.id);
+  const membership = selectActiveMembership(
+    accessState.activeMemberships,
+    clinicId
+  );
+
+  return {
+    supabase,
+    user,
+    accessState,
+    membership,
+    clinic: membership?.clinics ?? null,
+    role: membership?.role ?? null,
+  };
+}
+
 export async function getActiveClinicMemberships(
   supabase: SupabaseClient<Database>,
   userId: string
@@ -251,17 +300,24 @@ export async function resolvePostAuthPath(
   userId: string,
   preferredNext?: string | null
 ): Promise<string> {
+  const safeNext = preferredNext
+    ? sanitizeRedirectPath(preferredNext, "/post-auth")
+    : null;
+
+  if (safeNext && safeNext.startsWith("/invite/accept")) {
+    return "/invite/accept";
+  }
+
+  const pendingInviteHash = await getPendingInviteHashFromCookie();
+  if (!safeNext && pendingInviteHash) {
+    return "/invite/accept";
+  }
+
   const accessState = await getClinicAccessState(supabase, userId);
   const defaultDestination =
     accessState.status === "active" ? "/dashboard" : "/onboarding";
 
-  if (!preferredNext) {
-    return defaultDestination;
-  }
-
-  const safeNext = sanitizeRedirectPath(preferredNext, defaultDestination);
-
-  if (safeNext === "/post-auth") {
+  if (!safeNext || safeNext === "/post-auth") {
     return defaultDestination;
   }
 
@@ -283,7 +339,7 @@ export async function requireAuthenticatedUser(nextPath?: string): Promise<{
   supabase: SupabaseClient<Database>;
   user: User;
 }> {
-  const { supabase, user } = await getAuthenticatedSessionUser();
+  const { supabase, user } = await getCurrentUser();
 
   if (!user) {
     const loginUrl = nextPath
@@ -302,7 +358,10 @@ export async function requireAuthenticatedUser(nextPath?: string): Promise<{
 /**
  * Protects clinic workspace routes. Redirects users without active clinic membership to /onboarding.
  */
-export async function requireClinicMembership(nextPath = "/dashboard") {
+export async function requireActiveClinicMembership(
+  nextPath = "/dashboard",
+  clinicId?: string | null
+): Promise<ActiveClinicContext> {
   const { supabase, user } = await requireAuthenticatedUser(nextPath);
   const accessState = await getClinicAccessState(supabase, user.id);
 
@@ -310,7 +369,71 @@ export async function requireClinicMembership(nextPath = "/dashboard") {
     redirect("/onboarding");
   }
 
-  return { supabase, user, memberships: accessState.activeMemberships };
+  const membership = selectActiveMembership(
+    accessState.activeMemberships,
+    clinicId
+  );
+
+  if (!membership || !membership.clinics) {
+    redirect("/dashboard");
+  }
+
+  return {
+    supabase,
+    user,
+    memberships: accessState.activeMemberships,
+    membership,
+    clinic: membership.clinics,
+    role: membership.role,
+  };
+}
+
+export const requireClinicMembership = requireActiveClinicMembership;
+
+/**
+ * Enforces an explicit clinic permission on server-rendered pages and actions.
+ * Returns null when the caller lacks permission (allowing pages to render a clean 403 state).
+ */
+export async function authorizeClinicPermission(
+  permission: ClinicPermission,
+  nextPath = "/dashboard",
+  clinicId?: string | null
+): Promise<
+  | { authorized: true; context: ActiveClinicContext }
+  | { authorized: false; context: ActiveClinicContext }
+> {
+  const context = await requireActiveClinicMembership(nextPath, clinicId);
+  if (!hasClinicPermission(context.role, permission)) {
+    return { authorized: false, context };
+  }
+  return { authorized: true, context };
+}
+
+export async function requireClinicPermission(
+  permission: ClinicPermission,
+  nextPath = "/dashboard",
+  clinicId?: string | null
+): Promise<ActiveClinicContext> {
+  const result = await authorizeClinicPermission(permission, nextPath, clinicId);
+  if (!result.authorized) {
+    redirect("/dashboard");
+  }
+  return result.context;
+}
+
+export async function requirePlatformAdmin() {
+  const { supabase, user } = await requireAuthenticatedUser("/post-auth");
+  const { data, error } = await supabase
+    .from("platform_admins")
+    .select("user_id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error || !data) {
+    redirect("/post-auth");
+  }
+
+  return { supabase, user };
 }
 
 /**
@@ -335,13 +458,17 @@ export async function requireNoClinicMembership() {
 /**
  * Redirects already-authenticated users away from guest-only auth routes.
  */
-export async function redirectIfAuthenticated() {
-  const { supabase, user } = await getAuthenticatedSessionUser();
+export async function redirectIfAuthenticated(preferredNext?: string | null) {
+  const { supabase, user } = await getCurrentUser();
 
   if (!user || !user.email_confirmed_at) {
     return;
   }
 
-  const destination = await resolvePostAuthPath(supabase, user.id);
+  const destination = await resolvePostAuthPath(
+    supabase,
+    user.id,
+    preferredNext
+  );
   redirect(destination);
 }

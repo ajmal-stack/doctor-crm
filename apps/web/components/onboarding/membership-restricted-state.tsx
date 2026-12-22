@@ -6,7 +6,7 @@ import {
   StopOutlined,
 } from "@ant-design/icons";
 import { Alert, Card, Descriptions, Space, Tag, Typography } from "antd";
-import type { ClinicMembershipSummary } from "@/lib/auth/guards";
+import type { ClinicMembershipSummary } from "@/lib/auth/clinic-context";
 import { LogoutButton } from "@/components/auth/logout-button";
 
 const { Paragraph, Text, Title } = Typography;
@@ -23,7 +23,8 @@ export function MembershipRestrictedState({
   const hasSuspended = restrictedMemberships.some(
     (membership) =>
       membership.status === "suspended" ||
-      membership.clinics?.status === "suspended"
+      membership.clinics?.status === "suspended" ||
+      (membership.status === "active" && membership.clinics === null)
   );
 
   const primaryMembership = restrictedMemberships[0];
@@ -31,7 +32,10 @@ export function MembershipRestrictedState({
     primaryMembership?.clinics?.status &&
     primaryMembership.clinics.status !== "active"
       ? primaryMembership.clinics.status
-      : (primaryMembership?.status ?? "suspended");
+      : primaryMembership?.status === "active" &&
+          primaryMembership.clinics === null
+        ? "clinic_restricted"
+        : (primaryMembership?.status ?? "suspended");
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6 sm:py-10">

@@ -1,14 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import {
   getRecoverySessionState,
+  INVITE_CONTEXT_COOKIE,
   RECOVERY_FLOW_COOKIE,
   resolvePostAuthPath,
 } from "./guards";
+import { getRequestOrigin } from "./origin";
 import { sanitizeRedirectPath } from "./redirects";
 import {
   type AuthFieldErrors,
@@ -26,55 +28,6 @@ export interface AuthActionResult {
   fieldErrors?: AuthFieldErrors;
   needsVerification?: boolean;
   email?: string;
-}
-
-async function getRequestOrigin(): Promise<string> {
-  const configuredUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  if (configuredUrl) {
-    try {
-      const parsed = new URL(configuredUrl);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.origin;
-      }
-    } catch {
-      // Ignore malformed env var and inspect validated request headers.
-    }
-  }
-
-  const headerStore = await headers();
-  const hostHeader = headerStore.get("x-forwarded-host") ?? headerStore.get("host");
-  const validHost =
-    hostHeader && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(hostHeader)
-      ? hostHeader
-      : null;
-
-  const originHeader = headerStore.get("origin");
-  if (originHeader && validHost) {
-    try {
-      const parsed = new URL(originHeader);
-      if (
-        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-        parsed.host === validHost
-      ) {
-        return parsed.origin;
-      }
-    } catch {
-      // Ignore invalid origin header.
-    }
-  }
-
-  if (validHost) {
-    const forwardedProto = headerStore.get("x-forwarded-proto");
-    const proto =
-      forwardedProto === "https" || forwardedProto === "http"
-        ? forwardedProto
-        : validHost.startsWith("localhost") || validHost.startsWith("127.0.0.1")
-          ? "http"
-          : "https";
-    return `${proto}://${validHost}`;
-  }
-
-  return "http://localhost:3000";
 }
 
 function isRateLimitError(error: {
@@ -176,12 +129,16 @@ export async function registerAction(input: {
   password: string;
   confirmPassword: string;
   termsAccepted: boolean;
+  next?: string | null;
 }): Promise<AuthActionResult> {
   const fullName = (input.fullName ?? "").trim();
   const email = normalizeEmail(input.email ?? "");
   const password = input.password ?? "";
   const confirmPassword = input.confirmPassword ?? "";
   const termsAccepted = input.termsAccepted === true;
+  const safeNext = sanitizeRedirectPath(input.next, "/onboarding");
+  const postVerifyNext =
+    safeNext === "/invite/accept" ? "/invite/accept" : "/onboarding";
 
   const fieldErrors = validateRegisterInput({
     fullName,
@@ -205,9 +162,14 @@ export async function registerAction(input: {
       data: {
         full_name: fullName,
       },
-      emailRedirectTo: `${origin}/auth/callback?next=/onboarding`,
+      emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(postVerifyNext)}`,
     },
   });
+
+  const verifyUrl =
+    postVerifyNext === "/invite/accept"
+      ? `/verify-email?email=${encodeURIComponent(email)}&next=${encodeURIComponent(postVerifyNext)}`
+      : `/verify-email?email=${encodeURIComponent(email)}`;
 
   if (error) {
     if (isRateLimitError(error)) {
@@ -237,7 +199,7 @@ export async function registerAction(input: {
     }
 
     if (error.code === "user_already_exists") {
-      redirect(`/verify-email?email=${encodeURIComponent(email)}`);
+      redirect(verifyUrl);
     }
 
     return {
@@ -249,7 +211,11 @@ export async function registerAction(input: {
 
   // Never bypass email verification even if a session is returned unexpectedly without confirmation.
   if (data.session && data.user?.email_confirmed_at) {
-    const destination = await resolvePostAuthPath(supabase, data.user.id);
+    const destination = await resolvePostAuthPath(
+      supabase,
+      data.user.id,
+      postVerifyNext
+    );
     revalidatePath("/", "layout");
     redirect(destination);
   }
@@ -258,7 +224,7 @@ export async function registerAction(input: {
     await supabase.auth.signOut();
   }
 
-  redirect(`/verify-email?email=${encodeURIComponent(email)}`);
+  redirect(verifyUrl);
 }
 
 export async function forgotPasswordAction(input: {
@@ -387,9 +353,13 @@ export async function resetPasswordAction(input: {
 
 export async function resendVerificationAction(input: {
   email: string;
+  next?: string | null;
 }): Promise<AuthActionResult> {
   const email = normalizeEmail(input.email ?? "");
   const emailError = validateEmail(email);
+  const safeNext = sanitizeRedirectPath(input.next, "/onboarding");
+  const postVerifyNext =
+    safeNext === "/invite/accept" ? "/invite/accept" : "/onboarding";
 
   if (emailError) {
     return {
@@ -405,7 +375,7 @@ export async function resendVerificationAction(input: {
     type: "signup",
     email,
     options: {
-      emailRedirectTo: `${origin}/auth/callback?next=/onboarding`,
+      emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(postVerifyNext)}`,
     },
   });
 
@@ -440,6 +410,7 @@ export async function logoutAction() {
 
   const cookieStore = await cookies();
   cookieStore.delete(RECOVERY_FLOW_COOKIE);
+  cookieStore.delete(INVITE_CONTEXT_COOKIE);
 
   revalidatePath("/", "layout");
   redirect("/login?logged_out=1");

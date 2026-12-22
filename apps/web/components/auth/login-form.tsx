@@ -86,7 +86,11 @@ export function LoginForm({
           action={
             actionResult.needsVerification && actionResult.email ? (
               <Link
-                href={`/verify-email?email=${encodeURIComponent(actionResult.email)}`}
+                href={
+                  nextPath === "/invite/accept"
+                    ? `/verify-email?email=${encodeURIComponent(actionResult.email)}&next=%2Finvite%2Faccept`
+                    : `/verify-email?email=${encodeURIComponent(actionResult.email)}`
+                }
                 className="font-medium text-teal-700 hover:text-teal-800"
               >
                 Resend link
@@ -174,7 +178,11 @@ export function LoginForm({
         <Text type="secondary">
           New to Doctor CRM?{" "}
           <Link
-            href="/register"
+            href={
+              nextPath === "/invite/accept"
+                ? "/register?next=%2Finvite%2Faccept"
+                : "/register"
+            }
             className="font-medium text-teal-700 hover:text-teal-800"
           >
             Create an account

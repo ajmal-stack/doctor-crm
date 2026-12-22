@@ -98,6 +98,10 @@ erDiagram
     text token_hash UK
     invitation_status status
     timestamptz expires_at
+    timestamptz accepted_at
+    uuid accepted_by FK
+    timestamptz revoked_at
+    uuid revoked_by FK
     timestamptz created_at
   }
 
@@ -195,18 +199,22 @@ Internal SaaS platform administrators (`1:0..1` with `profiles`). Client writes 
 | `created_at` | `timestamptz` | `NO` | `now()` | Grant timestamp |
 
 ### 5. `public.clinic_invitations`
-Pending and historical staff invitations using hashed tokens (never plaintext tokens).
+Pending and historical staff invitations using hashed tokens (never plaintext tokens). Direct `INSERT`, `UPDATE`, and `DELETE` are revoked from authenticated roles; column-level `SELECT` excludes `token_hash`.
 
 | Column | Type | Nullable | Default | Constraints / Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | `id` | `uuid` | `NO` | `gen_random_uuid()` | PK |
 | `clinic_id` | `uuid` | `NO` | — | FK → `public.clinics(id) ON DELETE CASCADE` |
 | `invited_by` | `uuid` | `NO` | `auth.uid()` | FK → `public.profiles(id) ON DELETE RESTRICT` |
-| `email` | `text` | `NO` | — | `CHECK (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$')` |
-| `role` | `public.clinic_role` | `NO` | — | Invited clinic role |
-| `token_hash` | `text` | `NO` | — | `UNIQUE`, `CHECK (char_length(token_hash) >= 32)` |
-| `status` | `public.invitation_status` | `NO` | `'pending'` | Lifecycle status |
-| `expires_at` | `timestamptz` | `NO` | `now() + interval '7 days'` | `CHECK (expires_at > created_at)` |
+| `email` | `text` | `NO` | — | Normalized lowercase; `CHECK (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$')` & `clinic_invitations_email_lowercase_check` |
+| `role` | `public.clinic_role` | `NO` | — | `clinic_invitations_non_owner_role_check (role in ('manager', 'doctor', 'receptionist'))` |
+| `token_hash` | `text` | `NO` | — | `UNIQUE`, SHA-256 hex digest (`clinic_invitations_token_hash_sha256_check`); excluded from client `SELECT` grants |
+| `status` | `public.invitation_status` | `NO` | `'pending'` | `clinic_invitations_status_timestamps_check` ties `accepted`/`revoked` states to actor/timestamp columns |
+| `expires_at` | `timestamptz` | `NO` | `now() + interval '48 hours'` | `CHECK (expires_at > created_at)` |
+| `accepted_at` | `timestamptz` | `YES` | `NULL` | Recorded atomically upon acceptance |
+| `accepted_by` | `uuid` | `YES` | `NULL` | FK → `public.profiles(id) ON DELETE SET NULL` |
+| `revoked_at` | `timestamptz` | `YES` | `NULL` | Recorded atomically upon revocation/regeneration |
+| `revoked_by` | `uuid` | `YES` | `NULL` | FK → `public.profiles(id) ON DELETE SET NULL` |
 | `created_at` | `timestamptz` | `NO` | `now()` | Creation timestamp |
 
 ### 6. `public.clinic_settings`
@@ -262,6 +270,8 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 | `clinic_invitations` | `clinic_invitations_invited_by_idx` | `(invited_by)` | FK index |
 | `clinic_invitations` | `clinic_invitations_lower_email_status_idx` | `(lower(email), status)` | Case-insensitive invitee lookup |
 | `clinic_invitations` | `clinic_invitations_pending_email_uidx` | `UNIQUE (clinic_id, lower(email)) WHERE status = 'pending'` | Prevents duplicate active invites per email/clinic |
+| `clinic_invitations` | `clinic_invitations_accepted_by_idx` | `(accepted_by) WHERE accepted_by IS NOT NULL` | Covering partial FK index |
+| `clinic_invitations` | `clinic_invitations_revoked_by_idx` | `(revoked_by) WHERE revoked_by IS NOT NULL` | Covering partial FK index |
 | `clinic_settings` | `clinic_settings_pkey` | `UNIQUE (clinic_id)` | PK & 1:1 FK lookup |
 | `audit_logs` | `audit_logs_pkey` | `UNIQUE (id)` | PK |
 | `audit_logs` | `audit_logs_clinic_id_created_at_idx` | `(clinic_id, created_at DESC)` | `clinic_id` FK & clinic audit timeline |
@@ -276,39 +286,42 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 ### Deny-by-Default & Least-Privilege Grants
 - `anon` and `PUBLIC` have **zero privileges** on all 7 `public` tables and zero `TO anon` RLS policies.
 - Default `authenticated` privileges were explicitly revoked on all 7 tables and replaced with least-privilege table and column grants:
-  - `public.clinics`: `authenticated` holds `SELECT` and column-scoped `UPDATE (name, slug, email, phone, address, city, state, pincode, status)` only. Direct `INSERT` and updates to `id`, `created_by`, `created_at`, `updated_at`, `onboarding_idempotency_key`, and `onboarding_request_hash` are revoked.
-  - `public.clinic_settings`: `authenticated` holds `SELECT` and column-scoped `UPDATE (timezone, currency, logo_url, appointment_duration, online_booking_enabled)` (protecting `clinic_id` and `updated_at`).
+  - `public.clinics`: `authenticated` holds `SELECT` and column-scoped `UPDATE (name, slug, email, phone, address, city, state, pincode, status)` restricted by RLS to active clinic `owner`s only (`clinics_update_owner_only`). Direct `INSERT` and updates to `id`, `created_by`, `created_at`, `updated_at`, `onboarding_idempotency_key`, and `onboarding_request_hash` are revoked.
+  - `public.clinic_members`: Direct `INSERT`, `UPDATE`, and `DELETE` are revoked from `authenticated`, `anon`, and `PUBLIC`. Mutations happen exclusively through atomic `update_clinic_member_role`, `update_clinic_member_status`, and `accept_clinic_invitation` RPCs; `SELECT` returns staff rows only for active `owner`/`manager` callers (`clinic_members_select_member`) and self-membership rows for all members (including suspended/inactive).
+  - `public.clinic_invitations`: Direct `INSERT`, `UPDATE`, and `DELETE` are revoked; column-level `SELECT` excludes `token_hash` and RLS limits direct visibility to active clinic `owner`s (`clinic_invitations_select_owner_only`).
+  - `public.clinic_settings`: `authenticated` holds `SELECT` and column-scoped `UPDATE (timezone, currency, logo_url, appointment_duration, online_booking_enabled)` restricted to active clinic `owner`s (`clinic_settings_update_owner_only`).
   - `public.platform_admins`: `SELECT` only for `authenticated`.
-  - `public.audit_logs`: `SELECT` and `INSERT` only for `authenticated`; `UPDATE`, `DELETE`, and `TRUNCATE` are revoked.
+  - `public.audit_logs`: `SELECT` (restricted by `audit_logs_select_clinic_owner_or_admin` to clinic `owner`s and `platform_admins`) and `INSERT` only for `authenticated`; `UPDATE`, `DELETE`, and `TRUNCATE` are revoked.
 - RLS is enabled on every table (`profiles`, `clinics`, `clinic_members`, `platform_admins`, `clinic_invitations`, `clinic_settings`, `audit_logs`).
 
 ### Security Functions (`private` Schema)
 Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where privileged lookups or trigger execution are required):
 - `private.is_platform_admin()` — evaluates whether `(select auth.uid())` exists in `public.platform_admins`.
-- `private.is_clinic_member(p_clinic_id uuid)` — verifies active membership in `p_clinic_id`.
-- `private.has_clinic_role(p_clinic_id uuid, p_roles public.clinic_role[])` — verifies active membership in `p_clinic_id` with one of `p_roles`.
-- `private.shares_active_clinic(p_profile_id uuid)` — allows teammates sharing an active clinic to read each other's basic `profiles` entry.
+- `private.is_clinic_member(p_clinic_id uuid)` — verifies both an active caller membership (`status = 'active'`) and an active parent clinic (`clinics.status = 'active'`).
+- `private.has_clinic_role(p_clinic_id uuid, p_roles public.clinic_role[])` — verifies an active caller membership in `p_clinic_id` with one of `p_roles` and an active parent clinic.
+- `private.shares_active_clinic(p_profile_id uuid)` — restricts direct teammate profile reads (`public.profiles` `SELECT`) to active `owner` and `manager` callers sharing an active clinic.
 - `private.can_create_clinic()` — verifies authenticated, email-confirmed user with a `profiles` row and no `inactive`/`suspended` memberships or clinics (enforced in `create_clinic_with_owner()`, `is_clinic_slug_available()`, and `handle_before_clinic_insert()`).
 - `private.max_clinics_per_user(p_user_id uuid)` — returns the clinic ownership quota (`1` in MVP Phase 2.3). Designed so future subscription/billing migrations can resolve per-user or per-plan entitlements cleanly without adding `UNIQUE (user_id)` on `clinic_members`.
 - `private.owned_clinic_count(p_user_id uuid)` — counts only `role = 'owner'` rows in `clinic_members` so ordinary `doctor`, `receptionist`, and `manager` staff memberships never permanently consume ownership quota.
 - `private.compute_clinic_onboarding_hash(...)` — computes deterministic canonical JSONB -> SHA-256 hex digest solely inside Postgres across all 12 onboarding fields and preferences.
 - `private.is_clinic_slug_available(p_slug text)` — `SECURITY DEFINER` boolean slug availability helper backing `public.check_clinic_slug_available(p_slug)` (`SECURITY INVOKER`).
 - `private.provision_clinic_with_owner(...)` — `SECURITY DEFINER` provisioning implementation in the unexposed `private` schema (`set search_path = ''`) backing the `SECURITY INVOKER` `public.create_clinic_with_owner(...)` wrapper so no exposed `public` `SECURITY DEFINER` RPC exists.
+- `private.get_clinic_staff_directory(p_clinic_id uuid)` — backs `public.get_clinic_staff_directory`; owner/manager authorized directory returning profile metadata, auth email, role, status, and timestamps.
+- `private.create_clinic_invitation(...)`, `private.revoke_clinic_invitation(...)`, `private.regenerate_clinic_invitation(...)`, `private.inspect_clinic_invitation(...)`, `private.accept_clinic_invitation(...)`, `private.update_clinic_member_role(...)`, `private.update_clinic_member_status(...)` — `SECURITY DEFINER` RBAC and invitation lifecycle implementations backed by thin `public.*` `SECURITY INVOKER` wrappers using monotonic lock order (`clinics FOR SHARE` → `pg_advisory_xact_lock` → `clinic_members` → `clinic_invitations FOR UPDATE`).
+- `private.guard_clinic_owner_locks()` & `private.guard_clinic_owner_invariants()` — `BEFORE`/`AFTER` triggers on `public.clinic_members` (`guard_clinic_owner_before` / `guard_clinic_owner_after`) acquiring `clinic_owners:<clinic_id>` advisory locks to guarantee a clinic never loses its last active `owner` while permitting legitimate parent `DELETE FROM public.clinics` cascading cleanup.
 - `private.handle_new_user()` — trigger on `auth.users` creating `public.profiles` without roles or emails.
 - `private.handle_before_clinic_insert()` — `BEFORE INSERT` trigger on `public.clinics` enforcing input normalization, per-user 64-bit `pg_advisory_xact_lock` serialization across all creation paths, and creator/quota validation under user sessions.
 - `private.handle_new_clinic()` — `AFTER INSERT` trigger on `public.clinics` atomically creating `clinic_members` (`owner`), safe-default `clinic_settings` (`Asia/Kolkata`, `INR`, `15`, `false`), and `audit_logs` (`clinic.created`) with zero session GUCs.
 
 ### Anti-Escalation Rules
-- `clinic_members` and `clinic_invitations`:
-  - Only `owner` (or `platform_admins`) can add, modify, or invite `owner` / `manager` roles.
-  - `manager` can only manage `doctor` and `receptionist` roles and cannot escalate anyone (including themselves) to `owner` or `manager`.
-  - `owner` cannot delete their own membership directly via the API (`user_id <> (select auth.uid())`).
-- `clinic_invitations.token_hash` stores only a cryptographic hash (e.g., SHA-256 hex, `>= 32` chars). Raw tokens must never be stored in the database or `audit_logs`.
+- Only active clinic `owner`s may invoke staff invitation (`create`, `revoke`, `regenerate`) and membership management (`role`, `status`) RPCs.
+- Invitations and `update_clinic_member_role` cannot assign the `'owner'` role or platform admin status; callers cannot alter their own membership or existing owners.
+- `clinic_invitations.token_hash` stores only a 64-character lowercase SHA-256 hex digest and is excluded from client `SELECT` grants and RPC return payloads; raw tokens are never logged in `audit_logs`.
 
-### Requirements for Subsequent Phases (Auth, RBAC & Invitations)
-1. **Invitation Acceptance RPC (Phase 2.2+):** Implement a `SECURITY DEFINER` function in an unexposed/restricted flow (or verified server-side Route Handler using `service_role` / scoped RPC) that hashes the presented invite token, checks `status = 'pending'`, `expires_at > now()`, and verified `auth.jwt() ->> 'email'` match, atomically marks the invitation `'accepted'`, inserts into `clinic_members`, and writes an `audit_logs` event. Do not expose `clinic_invitations` broadly via `SELECT` to non-managers.
-2. **Sole-Owner Protection (Phase 2.2+):** Add a `BEFORE UPDATE OR DELETE` constraint/trigger or transactional guard when changing a member's `role` away from `'owner'` (or deactivating `status`) so a clinic cannot be left without at least one active `'owner'`.
-3. **Clinic Context Enforcement:** Server Actions and Route Handlers should resolve the active clinic via `private.is_clinic_member` / RLS-backed queries rather than trusting client-supplied `clinic_id` headers without membership checks.
+### Implemented Phase 2.4 Security Contracts
+1. **Atomic Invitation & RBAC RPCs:** Implemented via `public.*` `SECURITY INVOKER` wrappers + `private.*` `SECURITY DEFINER` cores with verified email enforcement, strict non-owner constraints, and atomic `audit_logs` recording.
+2. **Sole-Owner Protection:** Enforced by `guard_clinic_owner_before` / `guard_clinic_owner_after` on `public.clinic_members` (`P0001: Clinic must retain at least one active owner`).
+3. **Clinic Context Enforcement:** Protected UI routes, Server Actions, and PostgreSQL helpers validate both active clinic status and active caller membership. See [`docs/RBAC.md`](./RBAC.md) for the full Phase 2.4 permission matrix and invitation sequence architecture.
 
 ---
 
@@ -322,6 +335,8 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 5. `20261222115109_harden_slug_check_security_invoker.sql` — moved privileged slug check into `private.is_clinic_slug_available(p_slug)` and kept `public.check_clinic_slug_available(p_slug)` as `SECURITY INVOKER`.
 6. `20261222125845_phase_2_3_security_hardening.sql` — revoked direct `INSERT` and idempotency column `UPDATE` privileges on `public.clinics`, hardened privileges across all 7 tables, secured `create_clinic_with_owner(...)` ignoring `p_require_no_existing_clinic`, separated clinic ownership quota (`private.max_clinics_per_user()` / `private.owned_clinic_count()`) from staff roles and initial onboarding eligibility, added Postgres-side SHA-256 `onboarding_request_hash` idempotency verification, added shared `BEFORE INSERT` concurrency serialization (`private.handle_before_clinic_insert()`), removed `app.clinic_*` GUCs, and enforced strict temporary MVP `CHECK` constraints on `public.clinic_settings`.
 7. `20261222130343_harden_create_clinic_wrapper_security_invoker.sql` — moved the `SECURITY DEFINER` provisioning core into `private.provision_clinic_with_owner(...)` and converted `public.create_clinic_with_owner(...)` into a thin `SECURITY INVOKER` wrapper, clearing Supabase Security Advisor lint `0029`.
+8. `20261222150357_phase_2_4_rbac_and_staff_management.sql` — hardened `clinic_invitations` (48h expiry default, `accepted_at`/`accepted_by`/`revoked_at`/`revoked_by`, lowercase/non-owner/SHA-256/timestamp checks), updated `is_clinic_member`/`has_clinic_role`/`shares_active_clinic` to enforce both active clinic and active membership, revoked direct `clinic_members`/`clinic_invitations` mutations and `token_hash` column `SELECT`, restricted clinic/settings updates to owners, added owner invariant triggers (`guard_clinic_owner_before`/`guard_clinic_owner_after`), and implemented the Phase 2.4 private/public RBAC and invitation lifecycle RPCs.
+9. `20261222150507_phase_2_4_index_invitation_actor_fks.sql` — added partial covering FK indexes `clinic_invitations_accepted_by_idx` and `clinic_invitations_revoked_by_idx`.
 
 ### Authoring & Applying New Migrations
 Never edit already-applied migration files or reset the remote database. Always create incremental migrations:

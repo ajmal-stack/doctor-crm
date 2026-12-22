@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { VerifyEmailCard } from "@/components/auth/verify-email-card";
 import { redirectIfAuthenticated } from "@/lib/auth/guards";
+import { sanitizeRedirectPath } from "@/lib/auth/redirects";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +20,13 @@ export default async function VerifyEmailPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await redirectIfAuthenticated();
-
   const params = await searchParams;
+  const nextRaw = getSingleParam(params.next);
+  const sanitized = nextRaw ? sanitizeRedirectPath(nextRaw, "/onboarding") : null;
+  const nextPath = sanitized === "/invite/accept" ? "/invite/accept" : null;
+
+  await redirectIfAuthenticated(nextPath);
+
   const email = getSingleParam(params.email);
   const errorParam = getSingleParam(params.error);
 
@@ -30,5 +35,11 @@ export default async function VerifyEmailPage({
       ? "That verification link is invalid or has expired. Request a new verification email below."
       : null;
 
-  return <VerifyEmailCard initialEmail={email} errorNotice={errorNotice} />;
+  return (
+    <VerifyEmailCard
+      initialEmail={email}
+      errorNotice={errorNotice}
+      nextPath={nextPath}
+    />
+  );
 }

@@ -30,7 +30,7 @@ interface RegisterFormValues {
   termsAccepted: boolean;
 }
 
-export function RegisterForm() {
+export function RegisterForm({ nextPath }: { nextPath?: string | null }) {
   const { message } = AntdApp.useApp();
   const [form] = Form.useForm<RegisterFormValues>();
   const [isPending, startTransition] = useTransition();
@@ -45,6 +45,7 @@ export function RegisterForm() {
         password: values.password,
         confirmPassword: values.confirmPassword,
         termsAccepted: Boolean(values.termsAccepted),
+        next: nextPath,
       });
 
       if (result && !result.ok) {
@@ -216,7 +217,11 @@ export function RegisterForm() {
         <Text type="secondary">
           Already have an account?{" "}
           <Link
-            href="/login"
+            href={
+              nextPath === "/invite/accept"
+                ? "/login?next=%2Finvite%2Faccept"
+                : "/login"
+            }
             className="font-medium text-teal-700 hover:text-teal-800"
           >
             Sign in

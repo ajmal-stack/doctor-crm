@@ -16,9 +16,11 @@ interface ResendValues {
 export function VerifyEmailCard({
   initialEmail,
   errorNotice,
+  nextPath,
 }: {
   initialEmail?: string | null;
   errorNotice?: string | null;
+  nextPath?: string | null;
 }) {
   const { message } = AntdApp.useApp();
   const [form] = Form.useForm<ResendValues>();
@@ -31,7 +33,10 @@ export function VerifyEmailCard({
   const handleResend = (values: ResendValues) => {
     setFeedback(null);
     startTransition(async () => {
-      const result = await resendVerificationAction({ email: values.email });
+      const result = await resendVerificationAction({
+        email: values.email,
+        next: nextPath,
+      });
       if (!result.ok) {
         if (result.fieldErrors?.email) {
           form.setFields([
@@ -126,7 +131,11 @@ export function VerifyEmailCard({
         <Text type="secondary">
           Already verified?{" "}
           <Link
-            href="/login"
+            href={
+              nextPath === "/invite/accept"
+                ? "/login?next=%2Finvite%2Faccept"
+                : "/login"
+            }
             className="font-medium text-teal-700 hover:text-teal-800"
           >
             Sign in

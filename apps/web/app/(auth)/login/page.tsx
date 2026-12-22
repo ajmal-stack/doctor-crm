@@ -20,11 +20,10 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await redirectIfAuthenticated();
-
   const params = await searchParams;
   const nextRaw = getSingleParam(params.next);
   const nextPath = nextRaw ? sanitizeRedirectPath(nextRaw, "/post-auth") : null;
+  await redirectIfAuthenticated(nextPath);
   const loggedOut = getSingleParam(params.logged_out) === "1";
   const verified = getSingleParam(params.verified) === "1";
   const errorParam = getSingleParam(params.error);

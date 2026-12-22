@@ -1,0 +1,192 @@
+import type { Enums } from "@doctor-crm/database";
+
+export type ClinicRole = Enums<"clinic_role">;
+export type ClinicMemberStatus = Enums<"clinic_member_status">;
+export type InvitationStatus = Enums<"invitation_status">;
+export type InvitableClinicRole = "manager" | "doctor" | "receptionist";
+
+export const CLINIC_ROLES: readonly ClinicRole[] = [
+  "owner",
+  "manager",
+  "doctor",
+  "receptionist",
+] as const;
+
+export const INVITABLE_CLINIC_ROLES: readonly InvitableClinicRole[] = [
+  "manager",
+  "doctor",
+  "receptionist",
+] as const;
+
+export const CLINIC_PERMISSIONS = [
+  "clinic.view",
+  "clinic.settings.update",
+  "staff.view",
+  "staff.self.view",
+  "staff.invite",
+  "staff.invitation.view",
+  "staff.invitation.revoke",
+  "staff.invitation.regenerate",
+  "staff.role.update",
+  "staff.suspend",
+  "staff.reactivate",
+  "staff.deactivate",
+  "audit.view",
+  "subscription.manage",
+  "appointments.view",
+  "appointments.manage",
+  "patients.view",
+  "patients.register",
+  "clinical_records.access",
+  "schedules.manage",
+  "queues.manage",
+] as const;
+
+export type ClinicPermission = (typeof CLINIC_PERMISSIONS)[number];
+
+export const PLATFORM_PERMISSIONS = [
+  "platform.clinics.view",
+  "platform.audit.view",
+] as const;
+
+export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];
+
+/**
+ * Deny-by-default centralized clinic role -> permission matrix.
+ * Keep in sync with PostgreSQL RLS policies and private SECURITY DEFINER RPCs.
+ */
+const ROLE_PERMISSION_MATRIX: Readonly<
+  Record<ClinicRole, ReadonlySet<ClinicPermission>>
+> = {
+  owner: new Set<ClinicPermission>([
+    "clinic.view",
+    "clinic.settings.update",
+    "staff.view",
+    "staff.self.view",
+    "staff.invite",
+    "staff.invitation.view",
+    "staff.invitation.revoke",
+    "staff.invitation.regenerate",
+    "staff.role.update",
+    "staff.suspend",
+    "staff.reactivate",
+    "staff.deactivate",
+    "audit.view",
+    "subscription.manage",
+    "appointments.view",
+    "appointments.manage",
+    "patients.view",
+    "patients.register",
+    // Clinical records require a separate linked clinical profile in future phases;
+    // clinic ownership alone does not grant unrestricted clinical record access.
+    "schedules.manage",
+    "queues.manage",
+  ]),
+  manager: new Set<ClinicPermission>([
+    "clinic.view",
+    "staff.view",
+    "staff.self.view",
+    "appointments.view",
+    "appointments.manage",
+    "patients.view",
+    "patients.register",
+    "schedules.manage",
+    "queues.manage",
+  ]),
+  doctor: new Set<ClinicPermission>([
+    "clinic.view",
+    "staff.self.view",
+    "appointments.view",
+    "patients.view",
+    "clinical_records.access",
+    "schedules.manage",
+    "queues.manage",
+  ]),
+  receptionist: new Set<ClinicPermission>([
+    "clinic.view",
+    "staff.self.view",
+    "appointments.view",
+    "appointments.manage",
+    "patients.view",
+    "patients.register",
+    "schedules.manage",
+    "queues.manage",
+  ]),
+};
+
+/**
+ * Platform administrators are authorized separately via public.platform_admins
+ * and explicitly do not receive ordinary clinic modification or patient record access.
+ */
+const PLATFORM_ADMIN_PERMISSION_SET: ReadonlySet<PlatformPermission> =
+  new Set<PlatformPermission>([
+    "platform.clinics.view",
+    "platform.audit.view",
+  ]);
+
+export function hasClinicPermission(
+  role: ClinicRole | null | undefined,
+  permission: ClinicPermission
+): boolean {
+  if (!role || !(role in ROLE_PERMISSION_MATRIX)) {
+    return false;
+  }
+  return ROLE_PERMISSION_MATRIX[role].has(permission);
+}
+
+export function getPermissionsForClinicRole(
+  role: ClinicRole
+): readonly ClinicPermission[] {
+  return Array.from(ROLE_PERMISSION_MATRIX[role] ?? []);
+}
+
+export function hasPlatformPermission(
+  isPlatformAdmin: boolean,
+  permission: PlatformPermission
+): boolean {
+  return isPlatformAdmin && PLATFORM_ADMIN_PERMISSION_SET.has(permission);
+}
+
+export function isInvitableClinicRole(
+  value: unknown
+): value is InvitableClinicRole {
+  return (
+    typeof value === "string" &&
+    (INVITABLE_CLINIC_ROLES as readonly string[]).includes(value)
+  );
+}
+
+export function getClinicRoleLabel(role: ClinicRole): string {
+  switch (role) {
+    case "owner":
+      return "Owner";
+    case "manager":
+      return "Manager";
+    case "doctor":
+      return "Doctor";
+    case "receptionist":
+      return "Receptionist";
+  }
+}
+
+export function getClinicRoleDescription(role: InvitableClinicRole): string {
+  switch (role) {
+    case "manager":
+      return "Read-only clinic operations & staff directory access; no owner controls.";
+    case "doctor":
+      return "Practicing clinician workspace access for assigned clinical workflows.";
+    case "receptionist":
+      return "Front-desk scheduling, booking, and queue operations; no clinical or staff admin access.";
+  }
+}
+
+export function getMemberStatusLabel(status: ClinicMemberStatus): string {
+  switch (status) {
+    case "active":
+      return "Active";
+    case "suspended":
+      return "Suspended";
+    case "inactive":
+      return "Inactive";
+  }
+}

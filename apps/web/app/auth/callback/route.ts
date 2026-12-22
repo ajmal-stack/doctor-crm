@@ -1,34 +1,21 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { RECOVERY_FLOW_COOKIE, resolvePostAuthPath } from "@/lib/auth/guards";
+import { resolveSafeOriginFromValues } from "@/lib/auth/origin";
 import { sanitizeRedirectPath } from "@/lib/auth/redirects";
 import { createClient } from "@/lib/supabase/server";
 
 function getSafeOrigin(request: NextRequest): string {
-  const configuredUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  if (configuredUrl) {
-    try {
-      const parsed = new URL(configuredUrl);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.origin;
-      }
-    } catch {
-      // Ignore malformed env var.
-    }
-  }
-
-  const requestUrl = new URL(request.url);
-  if (process.env.NODE_ENV === "development") {
-    return requestUrl.origin;
-  }
-
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  if (forwardedHost && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(forwardedHost)) {
-    const forwardedProto = request.headers.get("x-forwarded-proto");
-    const proto = forwardedProto === "http" ? "http" : "https";
-    return `${proto}://${forwardedHost}`;
-  }
-
-  return requestUrl.origin;
+  return resolveSafeOriginFromValues({
+    forwardedHost:
+      process.env.NODE_ENV === "development"
+        ? null
+        : request.headers.get("x-forwarded-host"),
+    forwardedProto:
+      process.env.NODE_ENV === "development"
+        ? null
+        : request.headers.get("x-forwarded-proto"),
+    fallbackUrl: request.url,
+  });
 }
 
 export async function GET(request: NextRequest) {

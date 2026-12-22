@@ -17,9 +17,11 @@ Doctor CRM uses **Supabase Auth** with **`@supabase/ssr`** (cookie-based PKCE fl
 | `/verify-email` | Page (`(auth)`) | Guest / Unverified | Verification prompt and rate-limited confirmation resend form |
 | `/auth/callback` | Route Handler | Public callback | Exchanges PKCE `code` via `exchangeCodeForSession` and routes securely |
 | `/auth/confirm` | Route Handler | Public callback | Verifies email OTP `token_hash` + `type` (`signup`, `email`, `recovery`, `email_change`) |
-| `/post-auth` | Protected Page | Authenticated | Server resolver routing to `/dashboard` or `/onboarding` |
-| `/onboarding` | Protected Page | Authenticated, 0 active clinics | Placeholder for Phase 2.3 clinic creation / invitation onboarding |
-| `/dashboard` | Protected Page | Authenticated, ≥1 active clinic | Placeholder for protected clinic workspace |
+| `/invite/accept` | Page / Proxy Exchange | Token Link / Authenticated | Exchanges initial `?token=` for `HttpOnly` SHA-256 cookie context, strips URL token, and renders explicit invitation acceptance |
+| `/post-auth` | Protected Page | Authenticated | Server resolver routing to `/invite/accept`, `/dashboard`, or `/onboarding` |
+| `/onboarding` | Protected Page | Authenticated, 0 active clinics | Four-step clinic onboarding wizard (or restricted state for suspended/inactive memberships or suspended clinics) |
+| `/dashboard` | Protected Page | Authenticated, ≥1 active clinic | Minimal clinic workspace entry with role badge and authorized navigation |
+| `/dashboard/staff` | Protected Page | Authenticated, `staff.view` | Clinic Staff Directory (Owner/Manager) and owner-only Invitation & Membership administration (`403` otherwise) |
 
 ---
 
@@ -55,7 +57,8 @@ Doctor CRM uses **Supabase Auth** with **`@supabase/ssr`** (cookie-based PKCE fl
 ### 5. Session Management & Logout
 - `apps/web/proxy.ts` delegates every matching request to `updateSession` in `apps/web/lib/supabase/proxy.ts`.
 - `updateSession` instantiates a request-scoped `@supabase/ssr` client, calls `supabase.auth.getClaims()` to validate the JWT signature and refresh expiring tokens, and propagates `Set-Cookie` and `Cache-Control` headers.
-- `logoutAction` calls `supabase.auth.signOut()`, revalidates the root layout cache, and redirects to `/login?logged_out=1`.
+- When `GET /invite/accept?token=...` is visited, `updateSession` hashes the token with SHA-256, sets the short-lived `HttpOnly` `dc_pending_invite` cookie, strips `?token=` via a clean redirect (`Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`), and keeps `resolvePostAuthPath()` routing invited users back to `/invite/accept` across `/login`, `/register`, and `/verify-email` without routing them into clinic-owner `/onboarding` and without overriding `dc_recovery_flow`.
+- `logoutAction` clears `dc_recovery_flow` and `dc_pending_invite`, calls `supabase.auth.signOut()`, revalidates the root layout cache, and redirects to `/login?logged_out=1`.
 
 ---
 
@@ -65,8 +68,9 @@ Defense-in-depth combines edge/proxy enforcement with authoritative server check
 1. **`apps/web/lib/supabase/proxy.ts`:** Unauthenticated requests to `/dashboard`, `/onboarding`, or `/post-auth` (missing verified JWT claims) are immediately redirected to `/login?next=<pathname>`.
 2. **Server Component Guards (`apps/web/lib/auth/guards.ts`):**
    - `requireAuthenticatedUser()` calls `supabase.auth.getUser()` (server-verified against Supabase Auth, catching deleted/signed-out accounts) and checks `user.email_confirmed_at`.
-   - `requireClinicMembership()` queries active rows in `public.clinic_members` (`status = 'active'`). Users with `0` memberships are redirected to `/onboarding`.
-   - `requireNoClinicMembership()` ensures users who already belong to an active clinic are routed to `/dashboard` instead of `/onboarding`.
+   - `getClinicAccessState()` / `requireActiveClinicMembership()` require **both** `membership.status === 'active'` and an active visible parent clinic (`clinics !== null && clinics.status === 'active'`), routing suspended, inactive, and clinic-restricted accounts to `/onboarding` restricted state so clinic restrictions cannot be bypassed.
+   - `authorizeClinicPermission()` enforces Phase 2.4's deny-by-default RBAC permission matrix on protected pages (e.g., `/dashboard/staff` returns an explicit `403` state to unauthorized roles such as `doctor` and `receptionist`).
+   - `requireNoClinicMembership()` ensures users with active clinic membership are routed to `/dashboard`.
    - `redirectIfAuthenticated()` keeps already signed-in users out of guest auth routes (`/login`, `/register`, `/forgot-password`, `/verify-email`).
 3. **Dynamic Rendering:** Protected and auth routes export `dynamic = "force-dynamic"` so Next.js never caches user-specific HTML or session cookies.
 
