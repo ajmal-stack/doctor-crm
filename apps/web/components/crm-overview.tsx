@@ -10,10 +10,20 @@ import {
   TeamOutlined,
   UserAddOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Card, Col, Row, Space, Statistic, Tag, Typography } from "antd";
+import { Alert, Button, Card, Space, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 
-const { Title, Paragraph, Text } = Typography;
+const { Paragraph, Text, Title } = Typography;
+
+const AUTH_ROUTES = [
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/auth/callback",
+  "/auth/confirm",
+];
 
 export function CrmOverview({
   supabaseConfigured,
@@ -23,7 +33,7 @@ export function CrmOverview({
   workspaceHref?: string | null;
 }) {
   return (
-    <main className="min-h-screen bg-slate-50 px-6 py-10">
+    <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6 sm:py-10">
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <Space size="middle" align="center">
@@ -62,14 +72,26 @@ export function CrmOverview({
           </Space>
         </div>
 
-        <Space wrap>
-          <Tag color="cyan">Turborepo Monorepo</Tag>
-          <Tag color="teal">Next.js 16 + Tailwind v4</Tag>
-          <Tag color="blue">Ant Design 6</Tag>
-          <Tag color={supabaseConfigured ? "green" : "orange"}>
+        <div className="flex flex-wrap gap-2">
+          <Tag className="m-0 border-cyan-300 bg-cyan-50 text-cyan-900">
+            Turborepo Monorepo
+          </Tag>
+          <Tag className="m-0 border-teal-300 bg-teal-50 text-teal-800">
+            Next.js 16 + Tailwind v4
+          </Tag>
+          <Tag className="m-0 border-sky-300 bg-sky-50 text-sky-800">
+            Ant Design 6
+          </Tag>
+          <Tag
+            className={
+              supabaseConfigured
+                ? "m-0 border-emerald-300 bg-emerald-50 text-emerald-800"
+                : "m-0 border-amber-300 bg-amber-50 text-amber-900"
+            }
+          >
             {supabaseConfigured ? "Supabase Connected" : "Supabase Pending Keys"}
           </Tag>
-        </Space>
+        </div>
 
         {!supabaseConfigured && (
           <Alert
@@ -80,61 +102,62 @@ export function CrmOverview({
           />
         )}
 
-        <Row gutter={[16, 16]}>
-          <Col xs={24} sm={12} lg={6}>
-            <Card>
-              <Statistic
-                title="Foundation Tables"
-                value={7}
-                prefix={<DatabaseOutlined />}
-              />
-            </Card>
-          </Col>
-          <Col xs={24} sm={12} lg={6}>
-            <Card>
-              <Statistic
-                title="Clinic RBAC Roles"
-                value={4}
-                prefix={<TeamOutlined />}
-              />
-            </Card>
-          </Col>
-          <Col xs={24} sm={12} lg={6}>
-            <Card>
-              <Statistic
-                title="RLS Protected"
-                value="100%"
-                prefix={<SafetyCertificateOutlined />}
-              />
-            </Card>
-          </Col>
-          <Col xs={24} sm={12} lg={6}>
-            <Card>
-              <Statistic
-                title="Audit & Settings"
-                value="Active"
-                prefix={<AuditOutlined />}
-              />
-            </Card>
-          </Col>
-        </Row>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <Statistic
+              title="Foundation Tables"
+              value={7}
+              prefix={<DatabaseOutlined />}
+            />
+          </Card>
+          <Card>
+            <Statistic
+              title="Clinic RBAC Roles"
+              value={4}
+              prefix={<TeamOutlined />}
+            />
+          </Card>
+          <Card>
+            <Statistic
+              title="RLS Protected"
+              value="100%"
+              prefix={<SafetyCertificateOutlined />}
+            />
+          </Card>
+          <Card>
+            <Statistic
+              title="Audit & Settings"
+              value="Active"
+              prefix={<AuditOutlined />}
+            />
+          </Card>
+        </div>
 
         <Card
-          title="Phase 2.2 Authentication & Database Foundation"
-          extra={
-            <Tag icon={<CheckCircleOutlined />} color="green">
-              Auth Ready
-            </Tag>
+          title={
+            <div className="flex flex-wrap items-center justify-between gap-2 whitespace-normal py-0.5">
+              <span>Phase 2.2 Authentication &amp; Database Foundation</span>
+              <Tag
+                icon={<CheckCircleOutlined />}
+                className="m-0 border-emerald-300 bg-emerald-50 text-emerald-800"
+              >
+                Auth Ready
+              </Tag>
+            </div>
           }
         >
-          <Paragraph className="!mb-0 text-slate-600">
+          <Paragraph className="!mb-3 text-slate-600">
             Monorepo configured with Turborepo, shared TypeScript config, Tailwind CSS v4 CSS layers,
-            Ant Design SSR registry, Supabase SSR authentication (<Text code>/login</Text>,{" "}
-            <Text code>/register</Text>, <Text code>/forgot-password</Text>,{" "}
-            <Text code>/reset-password</Text>, <Text code>/verify-email</Text>,{" "}
-            <Text code>/auth/callback</Text>, <Text code>/auth/confirm</Text>), and the Phase 2.1
-            multi-tenant foundation schema.
+            Ant Design SSR registry, Supabase SSR authentication, and the Phase 2.1 multi-tenant
+            foundation schema.
           </Paragraph>
+          <div className="flex flex-wrap gap-1.5">
+            {AUTH_ROUTES.map((route) => (
+              <Text key={route} code className="whitespace-nowrap">
+                {route}
+              </Text>
+            ))}
+          </div>
         </Card>
       </div>
     </main>

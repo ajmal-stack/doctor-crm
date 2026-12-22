@@ -17,6 +17,9 @@
     "typescript": "^5"
   },
   "packageManager": "npm@12.2.3",
+  "overrides": {
+    "@ant-design/cssinjs": "~2.1.2"
+  },
   "engines": {
     "node": ">=20.9.0"
   }

@@ -209,6 +209,8 @@ export type Database = {
           email: string | null
           id: string
           name: string
+          onboarding_idempotency_key: string | null
+          onboarding_request_hash: string | null
           phone: string | null
           pincode: string | null
           slug: string
@@ -225,6 +227,8 @@ export type Database = {
           email?: string | null
           id?: string
           name: string
+          onboarding_idempotency_key?: string | null
+          onboarding_request_hash?: string | null
           phone?: string | null
           pincode?: string | null
           slug: string
@@ -240,6 +244,8 @@ export type Database = {
           email?: string | null
           id?: string
           name?: string
+          onboarding_idempotency_key?: string | null
+          onboarding_request_hash?: string | null
           phone?: string | null
           pincode?: string | null
           slug?: string
@@ -314,16 +320,26 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      check_clinic_slug_available: {
+        Args: { p_slug: string }
+        Returns: boolean
+      }
       create_clinic_with_owner: {
         Args: {
           p_address?: string
+          p_appointment_duration?: number
           p_city?: string
+          p_currency?: string
           p_email?: string
+          p_idempotency_key?: string
           p_name: string
+          p_online_booking_enabled?: boolean
           p_phone?: string
           p_pincode?: string
+          p_require_no_existing_clinic?: boolean
           p_slug: string
           p_state?: string
+          p_timezone?: string
         }
         Returns: {
           address: string | null
@@ -333,6 +349,8 @@ export type Database = {
           email: string | null
           id: string
           name: string
+          onboarding_idempotency_key: string | null
+          onboarding_request_hash: string | null
           phone: string | null
           pincode: string | null
           slug: string
@@ -487,3 +505,4 @@ export const Constants = {
     },
   },
 } as const
+

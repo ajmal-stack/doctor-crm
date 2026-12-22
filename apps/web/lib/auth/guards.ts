@@ -7,12 +7,45 @@ import { sanitizeRedirectPath } from "./redirects";
 
 export const RECOVERY_FLOW_COOKIE = "dc_recovery_flow";
 
+export type ClinicSettingsSummary = Pick<
+  Tables<"clinic_settings">,
+  | "clinic_id"
+  | "timezone"
+  | "currency"
+  | "appointment_duration"
+  | "online_booking_enabled"
+>;
+
+export type ClinicSummary = Pick<
+  Tables<"clinics">,
+  | "id"
+  | "name"
+  | "slug"
+  | "status"
+  | "phone"
+  | "email"
+  | "address"
+  | "city"
+  | "state"
+  | "pincode"
+  | "created_by"
+  | "onboarding_idempotency_key"
+> & {
+  clinic_settings: ClinicSettingsSummary | null;
+};
+
 export type ClinicMembershipSummary = Pick<
   Tables<"clinic_members">,
   "id" | "clinic_id" | "role" | "status"
 > & {
-  clinics: Pick<Tables<"clinics">, "id" | "name" | "slug" | "status"> | null;
+  clinics: ClinicSummary | null;
 };
+
+export interface ClinicAccessState {
+  status: "active" | "restricted" | "none";
+  activeMemberships: ClinicMembershipSummary[];
+  restrictedMemberships: ClinicMembershipSummary[];
+}
 
 export interface RecoverySessionState {
   isRecovery: boolean;
@@ -104,21 +137,113 @@ export async function getRecoverySessionState(): Promise<RecoverySessionState> {
   };
 }
 
+function normalizeMembershipRow(row: {
+  id: string;
+  clinic_id: string;
+  role: Tables<"clinic_members">["role"];
+  status: Tables<"clinic_members">["status"];
+  clinics:
+    | (Omit<ClinicSummary, "clinic_settings"> & {
+        clinic_settings?: ClinicSettingsSummary | ClinicSettingsSummary[] | null;
+      })
+    | null;
+}): ClinicMembershipSummary {
+  if (!row.clinics) {
+    return {
+      id: row.id,
+      clinic_id: row.clinic_id,
+      role: row.role,
+      status: row.status,
+      clinics: null,
+    };
+  }
+
+  const rawSettings = row.clinics.clinic_settings;
+  const normalizedSettings = Array.isArray(rawSettings)
+    ? (rawSettings[0] ?? null)
+    : (rawSettings ?? null);
+
+  return {
+    id: row.id,
+    clinic_id: row.clinic_id,
+    role: row.role,
+    status: row.status,
+    clinics: {
+      ...row.clinics,
+      clinic_settings: normalizedSettings,
+    },
+  };
+}
+
+export async function getClinicAccessState(
+  supabase: SupabaseClient<Database>,
+  userId: string
+): Promise<ClinicAccessState> {
+  const { data, error } = await supabase
+    .from("clinic_members")
+    .select(
+      "id, clinic_id, role, status, clinics(id, name, slug, status, phone, email, address, city, state, pincode, created_by, onboarding_idempotency_key, clinic_settings(clinic_id, timezone, currency, appointment_duration, online_booking_enabled))"
+    )
+    .eq("user_id", userId);
+
+  if (error || !data) {
+    return {
+      status: "none",
+      activeMemberships: [],
+      restrictedMemberships: [],
+    };
+  }
+
+  const normalized = data.map((row) =>
+    normalizeMembershipRow(
+      row as Parameters<typeof normalizeMembershipRow>[0]
+    )
+  );
+
+  const activeMemberships = normalized.filter(
+    (membership) =>
+      membership.status === "active" &&
+      membership.clinics?.status === "active"
+  );
+
+  const restrictedMemberships = normalized.filter(
+    (membership) =>
+      membership.status === "inactive" ||
+      membership.status === "suspended" ||
+      (membership.status === "active" &&
+        membership.clinics !== null &&
+        membership.clinics.status !== "active")
+  );
+
+  if (activeMemberships.length > 0) {
+    return {
+      status: "active",
+      activeMemberships,
+      restrictedMemberships,
+    };
+  }
+
+  if (restrictedMemberships.length > 0) {
+    return {
+      status: "restricted",
+      activeMemberships: [],
+      restrictedMemberships,
+    };
+  }
+
+  return {
+    status: "none",
+    activeMemberships: [],
+    restrictedMemberships: [],
+  };
+}
+
 export async function getActiveClinicMemberships(
   supabase: SupabaseClient<Database>,
   userId: string
 ): Promise<ClinicMembershipSummary[]> {
-  const { data, error } = await supabase
-    .from("clinic_members")
-    .select("id, clinic_id, role, status, clinics(id, name, slug, status)")
-    .eq("user_id", userId)
-    .eq("status", "active");
-
-  if (error || !data) {
-    return [];
-  }
-
-  return data as ClinicMembershipSummary[];
+  const accessState = await getClinicAccessState(supabase, userId);
+  return accessState.activeMemberships;
 }
 
 export async function resolvePostAuthPath(
@@ -126,9 +251,9 @@ export async function resolvePostAuthPath(
   userId: string,
   preferredNext?: string | null
 ): Promise<string> {
-  const memberships = await getActiveClinicMemberships(supabase, userId);
+  const accessState = await getClinicAccessState(supabase, userId);
   const defaultDestination =
-    memberships.length > 0 ? "/dashboard" : "/onboarding";
+    accessState.status === "active" ? "/dashboard" : "/onboarding";
 
   if (!preferredNext) {
     return defaultDestination;
@@ -140,11 +265,11 @@ export async function resolvePostAuthPath(
     return defaultDestination;
   }
 
-  if (safeNext.startsWith("/dashboard") && memberships.length === 0) {
+  if (safeNext.startsWith("/dashboard") && accessState.status !== "active") {
     return "/onboarding";
   }
 
-  if (safeNext.startsWith("/onboarding") && memberships.length > 0) {
+  if (safeNext.startsWith("/onboarding") && accessState.status === "active") {
     return "/dashboard";
   }
 
@@ -179,27 +304,32 @@ export async function requireAuthenticatedUser(nextPath?: string): Promise<{
  */
 export async function requireClinicMembership(nextPath = "/dashboard") {
   const { supabase, user } = await requireAuthenticatedUser(nextPath);
-  const memberships = await getActiveClinicMemberships(supabase, user.id);
+  const accessState = await getClinicAccessState(supabase, user.id);
 
-  if (memberships.length === 0) {
+  if (accessState.status !== "active") {
     redirect("/onboarding");
   }
 
-  return { supabase, user, memberships };
+  return { supabase, user, memberships: accessState.activeMemberships };
 }
 
 /**
- * Protects the onboarding placeholder route. Redirects users with active clinic membership to /dashboard.
+ * Protects clinic onboarding. Redirects users with active clinic membership to /dashboard,
+ * and exposes non-active memberships so suspended/inactive users cannot bypass restrictions.
  */
 export async function requireNoClinicMembership() {
   const { supabase, user } = await requireAuthenticatedUser("/onboarding");
-  const memberships = await getActiveClinicMemberships(supabase, user.id);
+  const accessState = await getClinicAccessState(supabase, user.id);
 
-  if (memberships.length > 0) {
+  if (accessState.status === "active") {
     redirect("/dashboard");
   }
 
-  return { supabase, user };
+  return {
+    supabase,
+    user,
+    restrictedMemberships: accessState.restrictedMemberships,
+  };
 }
 
 /**

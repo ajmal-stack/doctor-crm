@@ -134,7 +134,7 @@ export function RegisterForm() {
         <Form.Item
           name="password"
           label="Password"
-          extra="Minimum 8 characters with uppercase, lowercase, and a number."
+          extra="8+ characters including uppercase, lowercase, and a number."
           rules={[
             {
               validator: async (_, value: string) => {
@@ -193,7 +193,7 @@ export function RegisterForm() {
         >
           <Checkbox disabled={isPending}>
             <span className="text-sm text-slate-600">
-              I agree to the Doctor CRM Terms of Service and Privacy Policy.
+              I agree to the Doctor CRM Terms &amp; Privacy Policy.
             </span>
           </Checkbox>
         </Form.Item>

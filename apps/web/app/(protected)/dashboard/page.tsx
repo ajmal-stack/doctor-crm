@@ -8,8 +8,20 @@ export const metadata: Metadata = {
   title: "Dashboard | Doctor CRM",
 };
 
-export default async function DashboardPage() {
+function getSingleParam(
+  value: string | string[] | undefined
+): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { supabase, user, memberships } = await requireClinicMembership();
+  const params = await searchParams;
+  const justCreated = getSingleParam(params.created) === "1";
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -27,6 +39,7 @@ export default async function DashboardPage() {
       fullName={profile?.full_name || fallbackName}
       email={user.email ?? ""}
       memberships={memberships}
+      justCreated={justCreated}
     />
   );
 }

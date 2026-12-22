@@ -31,12 +31,12 @@ export function AuthShell({ children }: { children: ReactNode }) {
           {children}
         </Card>
 
-        <div className="flex items-start justify-center gap-1.5 text-center text-xs text-slate-600 sm:items-center">
-          <SafetyCertificateOutlined className="mt-0.5 shrink-0 text-teal-700 sm:mt-0" />
+        <p className="m-0 px-2 text-center text-xs leading-relaxed text-slate-600">
+          <SafetyCertificateOutlined className="mr-1.5 inline-block align-[-0.125em] text-teal-700" />
           <span>
             Protected by Supabase Auth &amp; clinic-isolated access controls
           </span>
-        </div>
+        </p>
       </div>
     </main>
   );

@@ -21,12 +21,14 @@ Although initial onboarding targets single-doctor clinics, every tenant resource
    - In subsequent phases, a dedicated `doctors` profile table will reference `clinic_members(id)` (or `(clinic_id, user_id)`), allowing an `owner` (or `manager`) to also maintain a practicing doctor profile without duplicating `clinic_members` rows or overloading `clinic_members.role`.
 
 3. **Atomic Clinic Provisioning**
-   - Clinics are created via `public.create_clinic_with_owner(...)` (`SECURITY INVOKER`) backed by the `on_clinic_created` trigger (`private.handle_new_clinic()`).
-   - Within a single Postgres transaction, inserting a clinic automatically creates:
-     1. The `clinics` row (`created_by = auth.uid()`).
-     2. The founder's active `owner` membership in `clinic_members`.
-     3. The default 1:1 `clinic_settings` row (`timezone = 'Asia/Kolkata'`, `currency = 'INR'`, `appointment_duration = 15`, `online_booking_enabled = false`).
-     4. An immutable `clinic.created` entry in `audit_logs`.
+   - Direct `INSERT` privileges on `public.clinics` are revoked from `authenticated` and `anon`. Clinics are provisioned exclusively through `public.create_clinic_with_owner(...)` (`SECURITY INVOKER`, `set search_path = ''`) delegating to `private.provision_clinic_with_owner(...)` (`SECURITY DEFINER` in the unexposed `private` schema, strict `auth.uid()` verification, restricted to `authenticated` and `service_role`).
+   - All remaining database-level clinic inserts (e.g., internal `service_role` / migrations) share per-user transaction serialization via the `before_clinic_insert_guard` trigger (`private.handle_before_clinic_insert()`).
+   - Within a single Postgres transaction, creating a clinic atomically executes:
+     1. Acquiring a 64-bit per-user advisory lock (`pg_advisory_xact_lock`).
+     2. Validating all clinic details, non-null MVP preferences, and computing the Postgres-side canonical SHA-256 `onboarding_request_hash`.
+     3. Resolving idempotent retries (allowing valid identical retries even after quota is reached, rejecting conflicting payloads, and rejecting replay when historical `onboarding_request_hash IS NULL`).
+     4. Enforcing separate ownership quota (`private.owned_clinic_count(user_id) < private.max_clinics_per_user(user_id)`) and initial onboarding eligibility.
+     5. Inserting `public.clinics`, triggering `on_clinic_created` (`private.handle_new_clinic()`) to insert `clinic_members` (`owner`), safe-default `clinic_settings` (`Asia/Kolkata`, `INR`, `15`, `false`), and `clinic.created` in `audit_logs`, then applying validated preferences to `clinic_settings` and logging `clinic.settings_initialized`.
 
 ---
 
@@ -64,6 +66,8 @@ erDiagram
     text city
     text state
     text pincode
+    uuid onboarding_idempotency_key
+    text onboarding_request_hash
     clinic_status status
     uuid created_by FK
     timestamptz created_at
@@ -160,6 +164,8 @@ Tenant clinic entities.
 | `city` | `text` | `YES` | `NULL` | City |
 | `state` | `text` | `YES` | `NULL` | State / region |
 | `pincode` | `text` | `YES` | `NULL` | `CHECK (pincode IS NULL OR char_length(trim(pincode)) BETWEEN 4 AND 12)` |
+| `onboarding_idempotency_key` | `uuid` | `YES` | `NULL` | Partial unique index `(created_by, onboarding_idempotency_key) WHERE onboarding_idempotency_key IS NOT NULL` for replay-safe onboarding; immutable to clients |
+| `onboarding_request_hash` | `text` | `YES` | `NULL` | Canonical Postgres-computed SHA-256 hex digest (`^[0-9a-f]{64}$`); remains `NULL` for historical rows without fabricated hashes; immutable to clients |
 | `status` | `public.clinic_status` | `NO` | `'active'` | Operational status |
 | `created_by` | `uuid` | `NO` | `auth.uid()` | FK → `public.profiles(id) ON DELETE RESTRICT` |
 | `created_at` | `timestamptz` | `NO` | `now()` | Record creation time |
@@ -208,13 +214,15 @@ Per-clinic configuration (`1:1` with `clinics`).
 
 | Column | Type | Nullable | Default | Constraints / Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| `clinic_id` | `uuid` | `NO` | — | PK, FK → `public.clinics(id) ON DELETE CASCADE` |
-| `timezone` | `text` | `NO` | `'Asia/Kolkata'` | `CHECK (char_length(trim(timezone)) > 0)` |
-| `currency` | `text` | `NO` | `'INR'` | `CHECK (currency ~ '^[A-Z]{3}$')` |
+| `clinic_id` | `uuid` | `NO` | — | PK, FK → `public.clinics(id) ON DELETE CASCADE` (not updatable by clients) |
+| `timezone` | `text` | `NO` | `'Asia/Kolkata'` | Baseline `char_length(trim(timezone)) > 0` + temporary MVP `clinic_settings_mvp_timezone_check (timezone = 'Asia/Kolkata')` |
+| `currency` | `text` | `NO` | `'INR'` | Baseline `currency ~ '^[A-Z]{3}$'` + temporary MVP `clinic_settings_mvp_currency_check (currency = 'INR')` |
 | `logo_url` | `text` | `YES` | `NULL` | Branding image URL |
-| `appointment_duration` | `integer` | `NO` | `15` | `CHECK (appointment_duration BETWEEN 5 AND 240)` |
-| `online_booking_enabled` | `boolean` | `NO` | `false` | Public booking toggle |
-| `updated_at` | `timestamptz` | `NO` | `now()` | Maintained by `set_clinic_settings_updated_at` trigger |
+| `appointment_duration` | `integer` | `NO` | `15` | Baseline `between 5 and 240` + temporary MVP `clinic_settings_mvp_appointment_duration_check (appointment_duration in (10, 15, 20, 30))` |
+| `online_booking_enabled` | `boolean` | `NO` | `false` | Temporary MVP `clinic_settings_mvp_online_booking_check (online_booking_enabled = false)` |
+| `updated_at` | `timestamptz` | `NO` | `now()` | Maintained by `set_clinic_settings_updated_at` trigger (not directly updatable by clients) |
+
+> **Temporary MVP Constraints Note:** `clinic_settings_mvp_timezone_check`, `clinic_settings_mvp_currency_check`, `clinic_settings_mvp_appointment_duration_check`, and `clinic_settings_mvp_online_booking_check` intentionally lock single-clinic Indian MVP defaults at the database level. Future multi-region or online-booking phases can drop and widen these named constraints independently via incremental migrations without altering historical rows.
 
 ### 7. `public.audit_logs`
 Append-only audit log supporting both clinic-scoped (`clinic_id IS NOT NULL`) and platform-level (`clinic_id IS NULL`) events.
@@ -241,6 +249,7 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 | `profiles` | `profiles_pkey` | `UNIQUE (id)` | PK / user lookup |
 | `clinics` | `clinics_pkey` | `UNIQUE (id)` | PK |
 | `clinics` | `clinics_slug_key` | `UNIQUE (slug)` | Tenant routing by slug |
+| `clinics` | `clinics_created_by_idempotency_uidx` | `UNIQUE (created_by, onboarding_idempotency_key) WHERE onboarding_idempotency_key IS NOT NULL` | Replay-safe onboarding idempotency |
 | `clinics` | `clinics_created_by_idx` | `(created_by)` | FK index |
 | `clinics` | `clinics_status_created_at_idx` | `(status, created_at DESC)` | Admin clinic filtering & sorting |
 | `clinic_members` | `clinic_members_pkey` | `UNIQUE (id)` | PK |
@@ -266,18 +275,28 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 
 ### Deny-by-Default & Least-Privilege Grants
 - `anon` and `PUBLIC` have **zero privileges** on all 7 `public` tables and zero `TO anon` RLS policies.
+- Default `authenticated` privileges were explicitly revoked on all 7 tables and replaced with least-privilege table and column grants:
+  - `public.clinics`: `authenticated` holds `SELECT` and column-scoped `UPDATE (name, slug, email, phone, address, city, state, pincode, status)` only. Direct `INSERT` and updates to `id`, `created_by`, `created_at`, `updated_at`, `onboarding_idempotency_key`, and `onboarding_request_hash` are revoked.
+  - `public.clinic_settings`: `authenticated` holds `SELECT` and column-scoped `UPDATE (timezone, currency, logo_url, appointment_duration, online_booking_enabled)` (protecting `clinic_id` and `updated_at`).
+  - `public.platform_admins`: `SELECT` only for `authenticated`.
+  - `public.audit_logs`: `SELECT` and `INSERT` only for `authenticated`; `UPDATE`, `DELETE`, and `TRUNCATE` are revoked.
 - RLS is enabled on every table (`profiles`, `clinics`, `clinic_members`, `platform_admins`, `clinic_invitations`, `clinic_settings`, `audit_logs`).
-- `platform_admins` grants only `SELECT` to `authenticated`; platform admin grants can only be mutated via SQL / `service_role`.
-- `audit_logs` grants only `SELECT` and `INSERT` to `authenticated`; `UPDATE`, `DELETE`, and `TRUNCATE` are revoked to keep audit trails immutable.
 
 ### Security Functions (`private` Schema)
-Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where RLS recursion avoidance is required, `REVOKE ALL FROM PUBLIC, anon`, `GRANT EXECUTE TO authenticated`):
+Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where privileged lookups or trigger execution are required):
 - `private.is_platform_admin()` — evaluates whether `(select auth.uid())` exists in `public.platform_admins`.
 - `private.is_clinic_member(p_clinic_id uuid)` — verifies active membership in `p_clinic_id`.
 - `private.has_clinic_role(p_clinic_id uuid, p_roles public.clinic_role[])` — verifies active membership in `p_clinic_id` with one of `p_roles`.
 - `private.shares_active_clinic(p_profile_id uuid)` — allows teammates sharing an active clinic to read each other's basic `profiles` entry.
+- `private.can_create_clinic()` — verifies authenticated, email-confirmed user with a `profiles` row and no `inactive`/`suspended` memberships or clinics (enforced in `create_clinic_with_owner()`, `is_clinic_slug_available()`, and `handle_before_clinic_insert()`).
+- `private.max_clinics_per_user(p_user_id uuid)` — returns the clinic ownership quota (`1` in MVP Phase 2.3). Designed so future subscription/billing migrations can resolve per-user or per-plan entitlements cleanly without adding `UNIQUE (user_id)` on `clinic_members`.
+- `private.owned_clinic_count(p_user_id uuid)` — counts only `role = 'owner'` rows in `clinic_members` so ordinary `doctor`, `receptionist`, and `manager` staff memberships never permanently consume ownership quota.
+- `private.compute_clinic_onboarding_hash(...)` — computes deterministic canonical JSONB -> SHA-256 hex digest solely inside Postgres across all 12 onboarding fields and preferences.
+- `private.is_clinic_slug_available(p_slug text)` — `SECURITY DEFINER` boolean slug availability helper backing `public.check_clinic_slug_available(p_slug)` (`SECURITY INVOKER`).
+- `private.provision_clinic_with_owner(...)` — `SECURITY DEFINER` provisioning implementation in the unexposed `private` schema (`set search_path = ''`) backing the `SECURITY INVOKER` `public.create_clinic_with_owner(...)` wrapper so no exposed `public` `SECURITY DEFINER` RPC exists.
 - `private.handle_new_user()` — trigger on `auth.users` creating `public.profiles` without roles or emails.
-- `private.handle_new_clinic()` — trigger on `public.clinics` atomically creating `clinic_members` (`owner`), `clinic_settings`, and `audit_logs` (`clinic.created`).
+- `private.handle_before_clinic_insert()` — `BEFORE INSERT` trigger on `public.clinics` enforcing input normalization, per-user 64-bit `pg_advisory_xact_lock` serialization across all creation paths, and creator/quota validation under user sessions.
+- `private.handle_new_clinic()` — `AFTER INSERT` trigger on `public.clinics` atomically creating `clinic_members` (`owner`), safe-default `clinic_settings` (`Asia/Kolkata`, `INR`, `15`, `false`), and `audit_logs` (`clinic.created`) with zero session GUCs.
 
 ### Anti-Escalation Rules
 - `clinic_members` and `clinic_invitations`:
@@ -299,6 +318,10 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 1. `20261221223436_initial_doctor_crm_schema.sql` — initial starter tables (retained unmodified for history).
 2. `20261221231549_phase_2_1_database_foundation.sql` — dropped empty starter clinical tables (`interactions`, `appointments`, `patients`, `doctors`), removed `role` and `email` from `profiles`, and created the 7 Phase 2.1 foundation tables, enums, indexes, and RLS policies.
 3. `20261221231711_harden_clinic_creation_security_invoker.sql` — switched `public.create_clinic_with_owner(...)` to `SECURITY INVOKER` backed by `private.handle_new_clinic()` trigger on `public.clinics`.
+4. `20261222115027_phase_2_3_clinic_onboarding.sql` — added `clinics.onboarding_idempotency_key`, self-membership `SELECT` visibility on `clinic_members`, `private.can_create_clinic()` guard on `clinics_insert_creator`, atomic preferences + idempotency + advisory locking in `create_clinic_with_owner(...)` & `private.handle_new_clinic()`, and `check_clinic_slug_available`.
+5. `20261222115109_harden_slug_check_security_invoker.sql` — moved privileged slug check into `private.is_clinic_slug_available(p_slug)` and kept `public.check_clinic_slug_available(p_slug)` as `SECURITY INVOKER`.
+6. `20261222125845_phase_2_3_security_hardening.sql` — revoked direct `INSERT` and idempotency column `UPDATE` privileges on `public.clinics`, hardened privileges across all 7 tables, secured `create_clinic_with_owner(...)` ignoring `p_require_no_existing_clinic`, separated clinic ownership quota (`private.max_clinics_per_user()` / `private.owned_clinic_count()`) from staff roles and initial onboarding eligibility, added Postgres-side SHA-256 `onboarding_request_hash` idempotency verification, added shared `BEFORE INSERT` concurrency serialization (`private.handle_before_clinic_insert()`), removed `app.clinic_*` GUCs, and enforced strict temporary MVP `CHECK` constraints on `public.clinic_settings`.
+7. `20261222130343_harden_create_clinic_wrapper_security_invoker.sql` — moved the `SECURITY DEFINER` provisioning core into `private.provision_clinic_with_owner(...)` and converted `public.create_clinic_with_owner(...)` into a thin `SECURITY INVOKER` wrapper, clearing Supabase Security Advisor lint `0029`.
 
 ### Authoring & Applying New Migrations
 Never edit already-applied migration files or reset the remote database. Always create incremental migrations:

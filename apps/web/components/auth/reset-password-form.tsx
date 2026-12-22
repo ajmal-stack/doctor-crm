@@ -1,14 +1,12 @@
 "use client";
 
-import { LockOutlined } from "@ant-design/icons";
+import { ExclamationCircleOutlined, LockOutlined } from "@ant-design/icons";
 import {
   Alert,
   App as AntdApp,
   Button,
   Form,
   Input,
-  Result,
-  Space,
   Typography,
 } from "antd";
 import Link from "next/link";
@@ -42,40 +40,44 @@ export function ResetPasswordForm({
 
   if (!recoveryValid) {
     return (
-      <Result
-        status="warning"
-        title={
-          isOrdinarySession
-            ? "Recovery link required"
-            : "Invalid or expired recovery link"
-        }
-        subTitle={
-          errorReason ??
-          "For your security, password resets require a valid recovery session from an active reset email."
-        }
-        extra={
-          <Space orientation="vertical" className="w-full">
-            <Link href="/forgot-password" className="block w-full">
-              <Button
-                type="primary"
-                size="large"
-                block
-                className="rounded-lg bg-[#0f766e] text-white hover:bg-[#115e59]"
-              >
-                Request a reset link
-              </Button>
-            </Link>
-            <Link
-              href={isOrdinarySession ? "/post-auth" : "/login"}
-              className="block w-full"
+      <div className="space-y-6 py-2 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-600 ring-1 ring-amber-200">
+          <ExclamationCircleOutlined className="text-2xl" />
+        </div>
+
+        <div className="space-y-2">
+          <Title level={4} className="!mb-0">
+            {isOrdinarySession
+              ? "Recovery link required"
+              : "Invalid or expired recovery link"}
+          </Title>
+          <Paragraph type="secondary" className="!mb-0">
+            {errorReason ??
+              "For your security, password resets require a valid recovery session from an active reset email."}
+          </Paragraph>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <Link href="/forgot-password" className="block w-full">
+            <Button
+              type="primary"
+              size="large"
+              block
+              className="rounded-[10px] bg-[#0f766e] text-white hover:bg-[#115e59]"
             >
-              <Button size="large" block>
-                {isOrdinarySession ? "Return to workspace" : "Back to sign in"}
-              </Button>
-            </Link>
-          </Space>
-        }
-      />
+              Request a reset link
+            </Button>
+          </Link>
+          <Link
+            href={isOrdinarySession ? "/post-auth" : "/login"}
+            className="block w-full"
+          >
+            <Button size="large" block>
+              {isOrdinarySession ? "Return to workspace" : "Back to sign in"}
+            </Button>
+          </Link>
+        </div>
+      </div>
     );
   }
 

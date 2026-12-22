@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { OnboardingPlaceholder } from "@/components/auth/onboarding-placeholder";
+import { ClinicOnboardingWizard } from "@/components/onboarding/clinic-onboarding-wizard";
+import { MembershipRestrictedState } from "@/components/onboarding/membership-restricted-state";
 import { requireNoClinicMembership } from "@/lib/auth/guards";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,8 @@ export const metadata: Metadata = {
 };
 
 export default async function OnboardingPage() {
-  const { supabase, user } = await requireNoClinicMembership();
+  const { supabase, user, restrictedMemberships } =
+    await requireNoClinicMembership();
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -21,11 +23,18 @@ export default async function OnboardingPage() {
     typeof user.user_metadata?.full_name === "string"
       ? user.user_metadata.full_name
       : "";
+  const fullName = profile?.full_name || fallbackName;
+  const email = user.email ?? "";
 
-  return (
-    <OnboardingPlaceholder
-      fullName={profile?.full_name || fallbackName}
-      email={user.email ?? ""}
-    />
-  );
+  if (restrictedMemberships.length > 0) {
+    return (
+      <MembershipRestrictedState
+        fullName={fullName}
+        email={email}
+        restrictedMemberships={restrictedMemberships}
+      />
+    );
+  }
+
+  return <ClinicOnboardingWizard ownerName={fullName} ownerEmail={email} />;
 }
