@@ -2,18 +2,26 @@
 
 import {
   AuditOutlined,
-  BankOutlined,
   CheckCircleOutlined,
   DatabaseOutlined,
+  LoginOutlined,
   MedicineBoxOutlined,
   SafetyCertificateOutlined,
   TeamOutlined,
+  UserAddOutlined,
 } from "@ant-design/icons";
 import { Alert, Button, Card, Col, Row, Space, Statistic, Tag, Typography } from "antd";
+import Link from "next/link";
 
 const { Title, Paragraph, Text } = Typography;
 
-export function CrmOverview({ supabaseConfigured }: { supabaseConfigured: boolean }) {
+export function CrmOverview({
+  supabaseConfigured,
+  workspaceHref,
+}: {
+  supabaseConfigured: boolean;
+  workspaceHref?: string | null;
+}) {
   return (
     <main className="min-h-screen bg-slate-50 px-6 py-10">
       <div className="mx-auto max-w-6xl space-y-6">
@@ -33,14 +41,35 @@ export function CrmOverview({ supabaseConfigured }: { supabaseConfigured: boolea
           </Space>
 
           <Space wrap>
-            <Tag color="cyan">Turborepo Monorepo</Tag>
-            <Tag color="teal">Next.js 16 + Tailwind v4</Tag>
-            <Tag color="blue">Ant Design 6</Tag>
-            <Tag color={supabaseConfigured ? "green" : "orange"}>
-              {supabaseConfigured ? "Supabase Connected" : "Supabase Pending Keys"}
-            </Tag>
+            {workspaceHref ? (
+              <Link href={workspaceHref}>
+                <Button type="primary" icon={<CheckCircleOutlined />}>
+                  Open Workspace
+                </Button>
+              </Link>
+            ) : (
+              <>
+                <Link href="/login">
+                  <Button type="primary" icon={<LoginOutlined />}>
+                    Sign in
+                  </Button>
+                </Link>
+                <Link href="/register">
+                  <Button icon={<UserAddOutlined />}>Create account</Button>
+                </Link>
+              </>
+            )}
           </Space>
         </div>
+
+        <Space wrap>
+          <Tag color="cyan">Turborepo Monorepo</Tag>
+          <Tag color="teal">Next.js 16 + Tailwind v4</Tag>
+          <Tag color="blue">Ant Design 6</Tag>
+          <Tag color={supabaseConfigured ? "green" : "orange"}>
+            {supabaseConfigured ? "Supabase Connected" : "Supabase Pending Keys"}
+          </Tag>
+        </Space>
 
         {!supabaseConfigured && (
           <Alert
@@ -91,21 +120,20 @@ export function CrmOverview({ supabaseConfigured }: { supabaseConfigured: boolea
         </Row>
 
         <Card
-          title="Phase 2.1 Database Foundation"
+          title="Phase 2.2 Authentication & Database Foundation"
           extra={
-            <Button type="primary" icon={<CheckCircleOutlined />} iconPlacement="start">
-              <BankOutlined className="hidden" />
-              Schema Verified
-            </Button>
+            <Tag icon={<CheckCircleOutlined />} color="green">
+              Auth Ready
+            </Tag>
           }
         >
           <Paragraph className="!mb-0 text-slate-600">
             Monorepo configured with Turborepo, shared TypeScript config, Tailwind CSS v4 CSS layers,
-            Ant Design SSR registry, Supabase SSR helpers, and the Phase 2.1 multi-tenant foundation
-            schema (<Text code>profiles</Text>, <Text code>clinics</Text>,{" "}
-            <Text code>clinic_members</Text>, <Text code>platform_admins</Text>,{" "}
-            <Text code>clinic_invitations</Text>, <Text code>clinic_settings</Text>,{" "}
-            <Text code>audit_logs</Text>).
+            Ant Design SSR registry, Supabase SSR authentication (<Text code>/login</Text>,{" "}
+            <Text code>/register</Text>, <Text code>/forgot-password</Text>,{" "}
+            <Text code>/reset-password</Text>, <Text code>/verify-email</Text>,{" "}
+            <Text code>/auth/callback</Text>, <Text code>/auth/confirm</Text>), and the Phase 2.1
+            multi-tenant foundation schema.
           </Paragraph>
         </Card>
       </div>
