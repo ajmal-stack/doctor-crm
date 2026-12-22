@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import { AntdProvider } from "@/components/providers/antd-provider";
@@ -19,7 +20,11 @@ export const metadata: Metadata = {
   description: "Clinical relationship management workspace",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Opt into per-request SSR rendering so Next.js attaches the middleware CSP nonce
+  // to hydration and framework scripts without needing 'unsafe-inline'.
+  await headers();
+
   return (
     <html
       lang="en"

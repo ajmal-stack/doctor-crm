@@ -1,0 +1,205 @@
+# Doctor CRM Security Architecture & Hardening (Phase 2.5)
+
+## 1. Security Architecture Overview
+
+Doctor CRM implements defense-in-depth across Next.js 16 (App Router), TypeScript, Ant Design 6, and Supabase PostgreSQL 17 (`wlnguubhwjovjoolnrig`):
+
+- **Database as Final Security Boundary:** Row Level Security (RLS) is enabled on all 7 public application tables (`profiles`, `clinics`, `clinic_members`, `clinic_settings`, `clinic_invitations`, `platform_admins`, `audit_logs`). Direct table mutations are revoked across application tables except column-restricted self-profile updates (`profiles(full_name, phone, avatar_url)`), routing business state transitions through thin `public.*` `SECURITY INVOKER` RPC wrappers backed by `private.*` `SECURITY DEFINER` implementations with `SET search_path = ''`.
+- **Edge Proxy & SSR Defense:** `apps/web/lib/supabase/proxy.ts` refreshes JWT sessions (`getClaims()`), redirects unauthenticated users away from protected routes, exchanges raw invitation tokens (`?token=`) cleanly into an `HttpOnly` SHA-256 context cookie (`dc_pending_invite`), enforces no-store cache headers on sensitive routes, and issues per-request CSP nonces.
+- **Strict Identity & Tenant Separation:** Authentication identity resides solely in `auth.users`. Clinic-scoped roles live in `clinic_members`; platform roles live separately in `platform_admins`. Future clinical tables will anchor to `clinic_members(clinic_id, id)` (`UNIQUE (clinic_id, id)`) alongside resource-level assigned-doctor RLS policies.
+
+---
+
+## 2. Threat Model
+
+| Actor / Vector | Protected Asset | Primary Mitigations |
+| :--- | :--- | :--- |
+| Anonymous / unauthenticated internet client | Application tables, RPCs, staff metadata | Zero `anon` table/RPC privileges; fail-closed proxy redirects; RLS deny-by-default |
+| Malicious authenticated non-member or cross-tenant member | Other clinics' staff, settings, audit history, invitations | Tenant-scoped RLS (`is_clinic_member`, `has_clinic_role`, `shares_active_clinic`); clinic authorization validated *before* clinic-scoped rate-limit consumption |
+| Low-privilege clinic staff (`doctor`, `receptionist`, `manager`) | Owner actions, pending invites, role escalation, teammate contact PII | Owner-only RBAC permissions & RPC checks; managers limited to read-only `get_clinic_staff_directory`; self-targeted updates & owner assignment blocked at DB layer |
+| Compromised/malicious client calling direct PostgREST REST API | `clinics.status`, `clinic_settings`, `audit_logs`, `clinic_members`, `clinic_invitations` | Table-level `INSERT/UPDATE/DELETE` revoked (`403`); `audit_logs` `BEFORE UPDATE/DELETE` immutability trigger; column-level `token_hash` & `profiles` ACLs; reserved slug & phone/URL `CHECK` constraints |
+| Automated brute-force / RPC flooding / rollback abuse | `slug_check`, onboarding, invitations, membership ops | Server-controlled PostgreSQL fixed-window rate limits in `private.rate_limits` with outer counter commit + inner business subtransaction rollback |
+| Open redirects, spoofed proxy headers, referrer token leakage | Session redirects, callback URLs, invitation tokens | Fail-closed origin resolution ignoring untrusted `Host`/`X-Forwarded-Host`; `sanitizeRedirectPath`; `Referrer-Policy: no-referrer`; `HttpOnly` SHA-256 invite cookie |
+
+---
+
+## 3. Security Audit Findings & Remediation Status (Phase 2.5)
+
+All 15 findings from the Phase 2.5 security audit are tracked below:
+
+| ID | Severity | Finding | Status | Remediation Summary |
+| :--- | :--- | :--- | :--- | :--- |
+| **H-01** | High | Authenticated clients could directly insert or potentially mutate `audit_logs` | **RESOLVED** | Revoked `INSERT/UPDATE/DELETE/TRUNCATE` from `PUBLIC, anon, authenticated`; dropped `audit_logs_insert_scoped`; added `audit_logs_metadata_size_check` (`<= 16384` bytes); added `SECURITY INVOKER` `BEFORE UPDATE OR DELETE` trigger `private.prevent_audit_log_mutation()` blocking `anon`/`authenticated` without session GUC bypasses while preserving FK `ON DELETE SET NULL` & privileged cleanup |
+| **H-02** | High | Lack of database/application rate limiting across RPCs without losing counters on failures | **RESOLVED** | Created `private.rate_limits` + `private.consume_rate_limit()` with 8 server-controlled buckets, switched read-shaped RPCs to `VOLATILE` + `SQLSTATE 'PGRST'` HTTP 429, converted all 7 mutating RPCs to `RETURNS jsonb` with outer counter commit + inner business subtransaction + `response.status`/`Retry-After`, updated `apps/web` callers |
+| **M-01** | Medium | Unrestricted `profiles` `INSERT` and table-wide `UPDATE` + missing constraints & integrity checks | **RESOLVED** | Revoked `INSERT` and table-wide `UPDATE`; dropped `profiles_insert_own`; granted `UPDATE (full_name, phone, avatar_url)`; added `full_name`, `phone`, and `https://` `avatar_url` `CHECK` constraints aligned with `private.handle_new_user()`; added `public.get_user_profile_integrity_summary()` restricted to platform admins / `service_role` / privileged SQL |
+| **M-02** | Medium | Pending custom SMTP inbox verification & Supabase Auth Leaked-Password Protection | **OPEN (External / Production Task)** | Live Resend SMTP inbox verification and enabling HaveIBeenPwned leaked-password protection (`auth_leaked_password_protection`, currently `WARN` in Advisor, requires Supabase Auth configuration / Pro plan verification) remain documented production tasks |
+| **M-03** | Medium | Missing clickjacking, Permissions-Policy, HTTPS HSTS, `/auth`/`no-store`, and CSP protection | **RESOLVED (CSP in Report-Only)** | Configured `X-Frame-Options: DENY`, `Permissions-Policy`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store...` + `X-Robots-Tag`, runtime HTTPS-only `Strict-Transport-Security: max-age=31536000`, and dynamic per-request nonce `Content-Security-Policy-Report-Only`. CSP remains `Report-Only` pending live production domain/email-link staging soak verification |
+| **M-04** | Medium | Direct `authenticated` `UPDATE` on `clinics.status` / `clinic_settings` + missing DB reserved slugs/phone/logo checks | **RESOLVED** | Revoked unused direct `INSERT/UPDATE/DELETE/TRUNCATE` on `public.clinics` and `public.clinic_settings` from `PUBLIC, anon, authenticated`; dropped direct `UPDATE` policies; added `private.is_reserved_clinic_slug()` + `clinics_slug_reserved_check` (31 reserved slugs matching TS), `clinics_phone_check`, `clinic_settings_logo_url_check` |
+| **M-05** | Medium | `origin.ts` trusted arbitrary `Host`/`X-Forwarded-Host` fallback headers | **RESOLVED** | Hardened `apps/web/lib/auth/origin.ts` to require explicit valid HTTPS `SITE_URL`/`NEXT_PUBLIC_SITE_URL` in production (failing closed if missing/invalid), ignore untrusted `Host`/`X-Forwarded-Host` headers unless listed in `ALLOWED_APP_HOSTS`, and allow localhost only in dev or explicit local-test opt-in; updated `apps/web/.env.example` |
+| **M-06** | Medium | Supabase Free tier (`tier_free`) lacks automated daily backups & PITR; no verified restore test | **MITIGATED (Procedure Documented; Restore Test Pending)** | Documented Free-tier limitations, encrypted logical `pg_dump` schedule, RPO/RTO targets, isolated restore verification procedure, and Pro+PITR upgrade recommendation; live isolated restore execution remains pending |
+| **L-01** | Low | `mapPgError` reflected raw PostgreSQL `error.message` for unexpected constraints/states | **RESOLVED** | Created `apps/web/lib/supabase/rpc-envelope.ts`, replaced raw error reflection in `apps/web/lib/rbac/actions.ts` and `apps/web/lib/onboarding/actions.ts` with a strict user-safe message whitelist + `RATE_LIMITED` handling |
+| **L-02** | Low | Evaluate `ON DELETE RESTRICT` on `clinics.created_by` and `clinic_invitations.invited_by` | **ACCEPTED / PRESERVED** | Per architectural review decision, `ON DELETE RESTRICT` is intentionally preserved on `clinics.created_by` and `clinic_invitations.invited_by`; controlled account deletion / clinic ownership transfer will be built in a dedicated future lifecycle workflow |
+| **L-03** | Low | Weak `clinic_invitations_status_timestamps_check` & actor `ON DELETE SET NULL` incompatibility | **RESOLVED** | Replaced `clinic_invitations_status_timestamps_check` with mutually exclusive state/timestamp constraints (`pending`, `expired`, `accepted`, `revoked`), `accepted_at >= created_at`, `revoked_at >= created_at`, while allowing `accepted_by`/`revoked_by` `NULL` for FK `ON DELETE SET NULL` compatibility |
+| **L-04** | Low | Missing composite tenant key `(clinic_id, id)` on `clinic_members` & excess `set_updated_at()` grants | **RESOLVED** | Added `clinic_members_clinic_id_id_key` (`UNIQUE (clinic_id, id)`) for future tenant-aware clinical FKs; revoked `PUBLIC` and `anon` execute privileges on `public.set_updated_at()` |
+| **I-01** | Info | Permissive `postgres` default ACLs in `public` / `private` schemas | **RESOLVED** | Applied `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public, private REVOKE ALL ON TABLES/SEQUENCES/FUNCTIONS FROM PUBLIC, anon, authenticated` without disturbing Supabase-managed schemas |
+| **I-02** | Info | Initial `/invite/accept?token=...` URL could appear in HTTP/CDN/edge access logs | **DOCUMENTED** | Proxy strips `?token=` on first request into `dc_pending_invite`; deployment infrastructure log redaction for `?token` query parameters remains a production hardening task |
+| **I-03** | Info | Low-traffic `unused_index` advisor notices & `FORCE ROW LEVEL SECURITY` impact | **DOCUMENTED / PRESERVED** | Retained Phase 2.4 covering indexes (`unused_index` expected on low-traffic DB) and intentionally kept table owner bypass without `FORCE ROW LEVEL SECURITY` to preserve `SECURITY DEFINER` triggers/RPCs safely |
+
+---
+
+## 4. Database Privileges & RLS Matrix
+
+### Schema & Default Privileges
+- Exposed Data API schema: `public` only (`private` schema is not exposed through PostgREST; `anon` has no `USAGE` on `private`).
+- Future objects created by migration role `postgres` in `public` and `private` default to **no grants** to `PUBLIC`, `anon`, or `authenticated` (`service_role` and `postgres` retained where applicable).
+
+### Table & Column Access Matrix
+
+| Table | `PUBLIC` / `anon` | `authenticated` SQL Grants | `authenticated` RLS Enforcement | `service_role` / `postgres` |
+| :--- | :--- | :--- | :--- | :--- |
+| `public.profiles` | None | `SELECT`, `UPDATE (full_name, phone, avatar_url)` (`INSERT`/`DELETE` & `id`/`created_at`/`updated_at` revoked) | Own profile, teammates (active `owner`/`manager` only), or `is_platform_admin()`; `UPDATE` own row only | Full (subject to `CHECK` constraints) |
+| `public.clinics` | None | `SELECT` only (`INSERT`/`UPDATE`/`DELETE` revoked; `status`, `slug`, idempotency protected) | Active clinic member via `is_clinic_member(id)` or `is_platform_admin()` | Full (`handle_before_clinic_insert`, `handle_new_clinic` triggers) |
+| `public.clinic_settings` | None | `SELECT` only (`INSERT`/`UPDATE`/`DELETE` revoked until Clinic Settings UI/RPC phase) | Active clinic member or `is_platform_admin()` | Full (`clinic_settings_mvp_*` & `logo_url` `CHECK` constraints) |
+| `public.clinic_members` | None | `SELECT` only (`INSERT`/`UPDATE`/`DELETE` revoked; mutated solely via audited RPCs) | Self (`user_id = auth.uid()` including suspended/inactive), active `owner`/`manager`, or `is_platform_admin()` | Full (`guard_clinic_owner_*` sole-owner triggers) |
+| `public.clinic_invitations` | None | `SELECT` on non-secret columns excluding `token_hash` (`INSERT`/`UPDATE`/`DELETE` revoked) | Active `owner` only (`has_clinic_role(clinic_id, ARRAY['owner'])`) | Full |
+| `public.platform_admins` | None | `SELECT` only | Self (`user_id = auth.uid()`) or `is_platform_admin()` | Full |
+| `public.audit_logs` | None | `SELECT` only (`INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` revoked) | Active `owner` (`clinic_id IS NOT NULL`) or `is_platform_admin()` | `INSERT`/maintenance; `UPDATE`/`DELETE` blocked for `anon`/`authenticated`/`authenticator` by `prevent_audit_log_mutation()` trigger |
+| `private.rate_limits` | None | None (`private` schema, `REVOKE ALL`) | N/A (not API-exposed) | Full (`consume_rate_limit`, `cleanup_expired_rate_limits`) |
+
+---
+
+## 5. Revised RPC Contracts & Transaction Safety
+
+### Mutating RPC Contract (`RETURNS jsonb`)
+To ensure failed business attempts **persist rate-limit counters** while rolling back all failed clinic, membership, invitation, settings, and audit mutations atomically (PostgreSQL 17 has no autonomous sub-commits), all 7 mutating RPCs (`create_clinic_with_owner`, `create_clinic_invitation`, `revoke_clinic_invitation`, `regenerate_clinic_invitation`, `accept_clinic_invitation`, `update_clinic_member_role`, `update_clinic_member_status`) return a canonical JSONB envelope:
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "code": "OK",
+  "message": "Operation summary",
+  "retry_after_seconds": null,
+  "data": {}
+}
+```
+
+And set PostgREST transaction-local HTTP metadata:
+- `200` on success (`data` carries exact previous row fields)
+- `400` (`VALIDATION_ERROR`, `RESERVED_SLUG`) on invalid input
+- `403` (`FORBIDDEN`, `MEMBERSHIP_RESTRICTED`, `RESTRICTED_MEMBERSHIP`) on authorization / restriction failure
+- `409` (`CONFLICT`, `DUPLICATE_SLUG`, `IDEMPOTENCY_CONFLICT`, `ALREADY_ONBOARDED`, `INVALID_STATE`) on uniqueness/state conflicts
+- `429` (`RATE_LIMITED`) with `Retry-After: <seconds>` response header when rate-limited
+
+> **Client Parsing Note:** Because `@supabase/postgrest-js` places non-2xx HTTP response bodies in `error` (setting `data: null`), all Next.js Server Actions unwrap both `data` (`2xx`) and `error` (`4xx`/`429`) consistently via `parseRpcEnvelope()` in [`apps/web/lib/supabase/rpc-envelope.ts`](../apps/web/lib/supabase/rpc-envelope.ts).
+
+### Transaction Rollback & Exception Boundaries
+1. **Authorization Before Clinic-Scoped Metering:** All 5 clinic-scoped RPCs validate `auth.uid()`, clinic existence/`active` status, and active `owner` membership *before* calling `private.consume_rate_limit()`, preventing non-owners from consuming a clinic's quota (`403`).
+2. **Outer Commit + Inner Business Subtransaction:** Rate-limit counters increment in the outer transaction. All validation and business writes execute inside an inner subtransaction catching **only** expected business SQLSTATEs (`22023`, `23514`, `23505`, `42501`, `P0001`, `P0002`, `23503`). Expected failures roll back every business mutation and audit entry inside the subtransaction while committing the outer rate-limit attempt count.
+3. **Unexpected Errors (Unmasked):** Deadlocks (`40P01`), serialization failures (`40001`), and infrastructure/connection failures (`53*`/`XX*`) are intentionally **not** caught by `WHEN OTHERS`; PostgreSQL rolls back the entire transaction (necessarily including the attempt counter for that failed request) and raises normally without silent swallowing.
+4. **No Unthrottled Overloads:** Previous `RETURNS clinics` / `RETURNS TABLE` signatures were explicitly `DROP`ped before recreating `RETURNS jsonb` functions; verified `0` duplicate function signatures in `public`.
+
+---
+
+## 6. Rate Limiting Implementation & Known Limitations
+
+| Operation | Bucket Key | Subject | Threshold | Window | RPC Return Mechanism |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Slug availability check | `slug_check` | `auth.uid()` | 30 requests | 60s | `VOLATILE boolean`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` on `#31+` |
+| Clinic creation | `clinic_create` | `auth.uid()` | 10 attempts | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Invite create / regenerate | `invite_write` | `<clinic_id>:<auth.uid()>` | 20 operations | 3600s (1h) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Invite inspect | `invite_inspect` | `auth.uid()` | 30 attempts | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` on `#31+` |
+| Invite accept | `invite_accept` | `auth.uid()` | 30 attempts | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Invite revoke | `staff_revoke` | `<clinic_id>:<auth.uid()>` | 60 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Member role update | `staff_role_update` | `<clinic_id>:<auth.uid()>` | 60 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Member status update | `staff_status_update` | `<clinic_id>:<auth.uid()>` | 60 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+
+- **Ordinary Reads Kept Unmetered:** `get_clinic_staff_directory` and `get_user_profile_integrity_summary` remain `STABLE` without DB counter writes to avoid write amplification on read paths. Future read/anonymous API scraping protections should be enforced at CDN/WAF/API Gateway (edge IP + ASN throttling) before reaching Postgres.
+- **Fixed-Window Boundary Burst Limitation:** Fixed tumbling epoch windows allow up to `2x` limit across a window boundary edge (e.g., at `t = 59s` and `t = 61s`). Accepted as a low-complexity MVP trade-off.
+- **Idempotency Replay Trade-Off:** Matching authorized `create_clinic_with_owner` retries (validated for active eligibility first and matching SHA-256 `onboarding_request_hash`) succeed unmetered so network retries after clinic creation still return the original clinic. While cheap (`SELECT` on indexed PK/key), repeated identical replays by an active user are not DB-throttled (`WAF`/edge rate limits recommended in production).
+- **Bounded Storage & Cleanup:** `private.rate_limits` indexes `expires_at` (`rate_limits_expires_at_idx`). New window insertions perform small opportunistic indexed purges (`LIMIT 25` on ~10% of new windows after 1h grace), supplemented by administrative `private.cleanup_expired_rate_limits(p_grace_interval, p_batch_limit)` restricted to `postgres`/`service_role`/platform admins.
+
+---
+
+## 7. Profile Integrity Monitoring
+
+- Trigger `on_auth_user_created` (`private.handle_new_user()`) atomically inserts normalized `(id, full_name, phone, avatar_url)` rows into `public.profiles`. Malformed signup metadata (`full_name` < 2 or > 100 trimmed chars, control characters, unsafe/non-HTTPS `avatar_url`, invalid `phone`) fails `public.profiles` `CHECK` constraints (`23514`), rolling back `auth.users` insertion cleanly without orphaned accounts.
+- `public.get_user_profile_integrity_summary()` returns **aggregate-only** metrics (`auth_users_count`, `profiles_count`, `missing_profiles_count`, `orphan_profiles_count`, `checked_at`) with zero PII or auth metadata, restricted strictly to platform admins, `service_role`, and direct privileged SQL sessions (`42501` for ordinary authenticated users and `401` for `anon`).
+
+---
+
+## 8. Trusted Origin & Security Headers (CSP)
+
+- **Origin Resolution (`apps/web/lib/auth/origin.ts`):** Requires valid HTTPS `SITE_URL` or `NEXT_PUBLIC_SITE_URL` in production, throws (fails closed) if missing, malformed, non-HTTPS, or targeting localhost (unless explicitly enabled for isolated local testing via `ALLOW_LOCALHOST_ORIGIN=true`), and ignores forged `Host`/`X-Forwarded-Host` values unless allowlisted in `ALLOWED_APP_HOSTS`.
+- **HTTP Headers (`apps/web/next.config.ts` & `apps/web/lib/supabase/proxy.ts`):**
+  - `X-Frame-Options: DENY`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Permissions-Policy: camera=(), microphone=(), geolocation=(), browsing-topics=()`
+  - `Cache-Control: private, no-store, no-cache, max-age=0, must-revalidate`, `Pragma: no-cache`, and `X-Robots-Tag: noindex, nofollow, noarchive` on `/auth/*`, `/invite/*`, `/dashboard/*`, `/onboarding/*`, `/post-auth/*`, `/reset-password/*`, and `/verify-email/*`
+  - `Strict-Transport-Security: max-age=31536000` (emitted dynamically in production HTTPS deployments only; excludes `includeSubDomains` and `preload` until domain scope is verified)
+  - `Content-Security-Policy-Report-Only`:
+    - `default-src 'self'`
+    - `script-src 'self' 'nonce-<per-request-base64>' 'strict-dynamic'` (`'unsafe-eval'` included in local development HMR only; **omitted in production**)
+    - `style-src 'self' 'unsafe-inline'` *(documented exception required for Ant Design 6 / `@ant-design/cssinjs` SSR and runtime CSS-in-JS styles)*
+    - `img-src 'self' data: blob: https:`
+    - `font-src 'self' data:`
+    - `connect-src 'self' https://wlnguubhwjovjoolnrig.supabase.co wss://wlnguubhwjovjoolnrig.supabase.co` *(derived from `NEXT_PUBLIC_SUPABASE_URL`)*
+    - `object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'none'` (`upgrade-insecure-requests` on HTTPS production only)
+- **Why Report-Only for Now:** Verified `0` violations locally against compiled `next start` across auth, onboarding, dashboard, staff, and invite pages (`100%` SSR `<script nonce>` coverage). Moving to enforced `Content-Security-Policy` is deferred until a staging/production soak test runs with real custom domain HTTPS, live SMTP email callback/recovery flows, and telemetry collection (`report-to`/`report-uri`).
+
+---
+
+## 9. Backup & Disaster Recovery Strategy (Supabase Free Plan)
+
+### Current Plan Capabilities (Observed on `wlnguubhwjovjoolnrig` / Org `uxlzyapipinmaxmfrkvl`)
+- **Plan:** Supabase Free (`tier_free`) in `ap-south-1`.
+- **Encryption & WAL:** PostgreSQL enforces TLS (`ssl: on`), `scram-sha-256`, `wal_level: logical`, `archive_mode: on` (infra-managed).
+- **Critical Limitation:** **Automated daily backups and Point-in-Time Recovery (PITR) are NOT included on the Free plan.**
+
+### Logical Backup & Restore Policy (Free-Tier Pre-Upgrade Control)
+- **Backup Scope:** Logical SQL/custom-format dump covering application schemas (`public`, `private`) + authentication schema (`auth`) + migration metadata (`supabase_migrations`) via Supabase direct DB connection string (read-only/admin backup runner in CI or encrypted workstation; **never** commit credentials or unencrypted dumps), plus exported Auth/project configuration documentation (`supabase/config.jsonc`, URL templates, SMTP config checklist).
+- **Frequency & Retention:** Daily automated encrypted logical backup + pre-migration snapshot before every DDL change (`age`/`gpg`/KMS AES-256 encryption at rest in private object storage, minimum 30-day retention).
+- **Initial MVP Targets:** Proposed **RPO <= 24 hours** (daily encrypted dump) and **RTO <= 2 hours** (provision fresh project/branch + replay migrations/logical restore + verify DNS/env), upgrading to **RPO <= 5 minutes / PITR** upon switching to Supabase Pro + PITR before onboarding live clinical patients.
+- **Isolated Restore Verification Procedure (Pending Execution):**
+  1. Provision an isolated disposable Supabase project or local PostgreSQL 17 instance matching extensions (`pgcrypto`, `uuid-ossp`, `pg_stat_statements`).
+  2. Decrypt dump locally/in ephemeral runner; restore schemas (`pg_restore` / `psql`) strictly into the **isolated** test instance (never overwrite production `wlnguubhwjovjoolnrig`).
+  3. Run `public.get_user_profile_integrity_summary()`, verify row counts across `auth.users` & all 7 `public` tables, validate sample RLS queries & RPC calls, then destroy temporary decrypted artifacts.
+  *Note: No backup recovery claim is made until an actual isolated restore test has passed.*
+- **Migration Recovery & Accidental Deletion:** Never run `db reset` in production; remediate broken migrations via forward-only corrective migrations, and restrict destructive maintenance (`audit_logs`, `clinics`, `auth.users` cleanup) to double-verified exact UUID transactions with `lock_timeout` / `statement_timeout`.
+
+---
+
+## 10. Healthcare Data Privacy Readiness (Technical Security vs. Compliance)
+
+> **Important Distinction:** The controls below represent **technical engineering security readiness** only. They do **not** constitute legal advice or verified regulatory compliance with **India's Digital Personal Data Protection Act (DPDP Act, 2023)**, **ABDM (Ayushman Bharat Digital Mission) / DISHA**, or clinical records retention laws—which require legal review, clinic privacy policies, and organizational governance prior to live patient rollout.
+
+Planned architectural controls before launching Phase 3+ patient/clinical modules:
+- **Minimum Necessary Access & Role Isolation:** Keep `receptionist` limited to scheduling/demographic intake (`patients.view`, `patients.register`) without clinical notes (`clinical_records.access`), and exclude `platform_admins` and administrative `manager` roles from unrestricted patient chart reads.
+- **Assigned-Doctor Authorization:** Anchor future `doctors`, `patients`, `appointments`, and `encounters` to `clinic_members(clinic_id, id)` with explicit database RLS checking tenant (`clinic_id`), active clinic/member status, AND care-team/appointment assignment before granting PHI/health data reads.
+- **Consent & Retention Controls:** Model explicit patient digital consent / data notice timestamps cleanly prior to storing clinical encounters, align erasure/anonymization with mandatory statutory medical-record retention periods (separate from operational staff logs), and never log PHI/diagnoses inside `audit_logs.metadata` (keep audit metadata limited to entity IDs and action codes) or application server logs.
+- **Medical Document & Export Controls:** Store future uploaded scans/prescriptions strictly in private Supabase Storage buckets using clinic-prefixed paths, short-lived signed URLs, malware/MIME validation, strict clinic-owner authorization for bulk data exports, TLS in transit (`HTTPS` + Postgres `ssl`), and cloud encryption at rest.
+
+---
+
+## 11. Incident Response Runbook
+
+1. **Detection & Triage:** Monitor Supabase Auth/Postgres logs, `public.get_user_profile_integrity_summary()` (missing/orphan accounts), `public.audit_logs` anomalies, and CSP Violation reports.
+2. **Containment:** Suspend compromised clinic memberships (`update_clinic_member_status(..., 'suspended')`), revoke active sessions via Supabase Auth admin (`Sign out`), rotate any exposed project keys/SMTP API keys immediately, and place affected clinic status to `suspended` via authorized admin workflow if tenant compromise is suspected.
+3. **Preservation & Investigation:** Preserve `public.audit_logs` (append-only under trigger protection), PostgreSQL logs, and Next.js access logs before modifying data; never alter `audit_logs` during forensic review.
+4. **Recovery & Notification:** Patch root cause via incremental migration/deployment, verify baseline data integrity, rotate impacted credentials, and trigger legal/clinic stakeholder notification workflows per applicable law.
+
+---
+
+## 12. Production Deployment Checklist (Remaining Pre-Launch Blockers)
+
+- [x] Phase 2.5 database hardening & rate-limiting migrations applied (`20261222171527`, `20261222172703`, `20261222174322`)
+- [x] Fail-closed `SITE_URL` / `NEXT_PUBLIC_SITE_URL` production origin enforcement & security headers deployed (`CSP` in `Report-Only`)
+- [x] `npm audit` & `npm audit --omit=dev` clean (`0` vulnerabilities) and `npx turbo run lint check-types build --force` passing
+- [ ] **Configure Custom SMTP (Resend) & verify real inbox delivery** for signup, verification resend, and password recovery links
+- [ ] **Enable Leaked-Password Protection** (`auth_leaked_password_protection`) in Supabase Auth (and confirm plan eligibility / Pro upgrade)
+- [ ] **Upgrade to Supabase Pro + PITR** (and/or execute **isolated encrypted backup & restore verification test**) before live clinic/patient onboarding
+- [ ] **Run staging CSP soak verification** on HTTPS custom domain and promote `Content-Security-Policy-Report-Only` to enforced `Content-Security-Policy`
+- [ ] **Configure production WAF/Edge rate limits & query-parameter log scrubbing** for `?token` on `/invite/accept` and ordinary read endpoints
+- [ ] **Complete privileged multi-session concurrency test** in staging where `service_role` / isolated DB runner is authorized
+- [ ] **Legal & DPDP/ABDM compliance review** prior to collecting live patient personal/clinical data

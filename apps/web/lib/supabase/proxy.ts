@@ -4,14 +4,131 @@ import { NextResponse, type NextRequest } from "next/server";
 import { sanitizeRedirectPath } from "@/lib/auth/redirects";
 
 const PROTECTED_PREFIXES = ["/dashboard", "/onboarding", "/post-auth"];
+const NO_STORE_PREFIXES = [
+  "/auth",
+  "/invite",
+  "/dashboard",
+  "/onboarding",
+  "/post-auth",
+  "/reset-password",
+  "/verify-email",
+];
 const INVITE_CONTEXT_COOKIE = "dc_pending_invite";
 const INVITE_CONTEXT_MAX_AGE_SECONDS = 30 * 60;
 const RAW_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 
-function isProtectedPath(pathname: string): boolean {
-  return PROTECTED_PREFIXES.some(
+function matchesPrefix(pathname: string, prefixes: string[]): boolean {
+  return prefixes.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
+}
+
+function generateCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+function buildSupabaseConnectSources(supabaseUrl: string | undefined): string[] {
+  if (!supabaseUrl) {
+    return [];
+  }
+  try {
+    const parsed = new URL(supabaseUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return [];
+    }
+    const wsProtocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+    return [parsed.origin, `${wsProtocol}//${parsed.host}`];
+  } catch {
+    return [];
+  }
+}
+
+function isHttpsRuntime(request: NextRequest): boolean {
+  if (process.env.NODE_ENV !== "production") {
+    return false;
+  }
+  const siteUrlKey = "NEXT_PUBLIC_SITE_URL";
+  const configuredSiteUrl = (
+    process.env.SITE_URL ??
+    process.env[siteUrlKey] ??
+    ""
+  ).trim();
+  const forwardedProto = request.headers.get("x-forwarded-proto");
+  return (
+    configuredSiteUrl.startsWith("https://") ||
+    forwardedProto === "https" ||
+    request.nextUrl.protocol === "https:"
+  );
+}
+
+function buildReportOnlyCsp(
+  nonce: string,
+  supabaseUrl: string | undefined,
+  isHttpsProd: boolean
+): string {
+  const isDev = process.env.NODE_ENV === "development";
+
+  const connectSources = ["'self'", ...buildSupabaseConnectSources(supabaseUrl)];
+  const scriptSrc = [
+    "'self'",
+    `'nonce-${nonce}'`,
+    "'strict-dynamic'",
+    ...(isDev ? ["'unsafe-eval'"] : []),
+  ];
+
+  // style-src 'unsafe-inline' is required by Ant Design 6 / @ant-design/cssinjs
+  // dynamic style tags and inline DOM style attributes.
+  const directives = [
+    "default-src 'self'",
+    `script-src ${scriptSrc.join(" ")}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src ${connectSources.join(" ")}`,
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "frame-src 'none'",
+    ...(isHttpsProd ? ["upgrade-insecure-requests"] : []),
+  ];
+
+  return directives.join("; ");
+}
+
+function applySecurityHeaders(
+  response: NextResponse,
+  pathname: string,
+  cspReportOnly: string,
+  isHttpsProd: boolean
+) {
+  response.headers.set("Referrer-Policy", "no-referrer");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("X-Frame-Options", "DENY");
+  response.headers.set(
+    "Permissions-Policy",
+    "camera=(), microphone=(), geolocation=(), browsing-topics=()"
+  );
+  response.headers.set("Content-Security-Policy-Report-Only", cspReportOnly);
+
+  if (isHttpsProd) {
+    response.headers.set("Strict-Transport-Security", "max-age=31536000");
+  }
+
+  if (matchesPrefix(pathname, NO_STORE_PREFIXES)) {
+    response.headers.set(
+      "Cache-Control",
+      "private, no-store, no-cache, max-age=0, must-revalidate"
+    );
+    response.headers.set("Pragma", "no-cache");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  }
 }
 
 async function sha256HexEdge(input: string): Promise<string> {
@@ -29,14 +146,30 @@ function copyCookies(source: NextResponse, target: NextResponse) {
 }
 
 export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({
-    request,
-  });
-
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
+  const nonce = generateCspNonce();
+  const isHttpsProd = isHttpsRuntime(request);
+  const cspReportOnly = buildReportOnlyCsp(nonce, supabaseUrl, isHttpsProd);
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("content-security-policy-report-only", cspReportOnly);
+
+  let supabaseResponse = NextResponse.next({
+    request: {
+      headers: requestHeaders,
+    },
+  });
+
   if (!supabaseUrl || !supabaseKey) {
+    applySecurityHeaders(
+      supabaseResponse,
+      request.nextUrl.pathname,
+      cspReportOnly,
+      isHttpsProd
+    );
     return supabaseResponse;
   }
 
@@ -50,7 +183,9 @@ export async function updateSession(request: NextRequest) {
           request.cookies.set(name, value)
         );
         supabaseResponse = NextResponse.next({
-          request,
+          request: {
+            headers: requestHeaders,
+          },
         });
         cookiesToSet.forEach(({ name, value, options }) =>
           supabaseResponse.cookies.set(name, value, options)
@@ -78,14 +213,11 @@ export async function updateSession(request: NextRequest) {
       const invalidRedirect = NextResponse.redirect(cleanUrl);
       copyCookies(supabaseResponse, invalidRedirect);
       invalidRedirect.cookies.delete(INVITE_CONTEXT_COOKIE);
-      invalidRedirect.headers.set("Referrer-Policy", "no-referrer");
-      invalidRedirect.headers.set(
-        "Cache-Control",
-        "private, no-store, no-cache, max-age=0, must-revalidate"
-      );
-      invalidRedirect.headers.set(
-        "X-Robots-Tag",
-        "noindex, nofollow, noarchive"
+      applySecurityHeaders(
+        invalidRedirect,
+        request.nextUrl.pathname,
+        cspReportOnly,
+        isHttpsProd
       );
       return invalidRedirect;
     }
@@ -100,12 +232,12 @@ export async function updateSession(request: NextRequest) {
       path: "/",
       maxAge: INVITE_CONTEXT_MAX_AGE_SECONDS,
     });
-    cleanRedirect.headers.set("Referrer-Policy", "no-referrer");
-    cleanRedirect.headers.set(
-      "Cache-Control",
-      "private, no-store, no-cache, max-age=0, must-revalidate"
+    applySecurityHeaders(
+      cleanRedirect,
+      request.nextUrl.pathname,
+      cspReportOnly,
+      isHttpsProd
     );
-    cleanRedirect.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     return cleanRedirect;
   }
 
@@ -113,28 +245,29 @@ export async function updateSession(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
 
-  if (!claims && isProtectedPath(request.nextUrl.pathname)) {
+  if (!claims && matchesPrefix(request.nextUrl.pathname, PROTECTED_PREFIXES)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.search = "";
-    loginUrl.searchParams.set(
-      "next",
-      sanitizeRedirectPath(request.nextUrl.pathname, "/dashboard")
-    );
+    const requestedPath = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+    const safeNext = sanitizeRedirectPath(requestedPath, "/dashboard");
+    loginUrl.searchParams.set("next", safeNext);
 
     const redirectResponse = NextResponse.redirect(loginUrl);
     copyCookies(supabaseResponse, redirectResponse);
+    applySecurityHeaders(
+      redirectResponse,
+      request.nextUrl.pathname,
+      cspReportOnly,
+      isHttpsProd
+    );
     return redirectResponse;
   }
 
-  if (request.nextUrl.pathname.startsWith("/invite/")) {
-    supabaseResponse.headers.set("Referrer-Policy", "no-referrer");
-    supabaseResponse.headers.set(
-      "Cache-Control",
-      "private, no-store, no-cache, max-age=0, must-revalidate"
-    );
-    supabaseResponse.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-  }
-
+  applySecurityHeaders(
+    supabaseResponse,
+    request.nextUrl.pathname,
+    cspReportOnly,
+    isHttpsProd
+  );
   return supabaseResponse;
 }

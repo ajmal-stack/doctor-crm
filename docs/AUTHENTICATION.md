@@ -113,9 +113,9 @@ Defined in `apps/web/.env.local` (never committed; see `apps/web/.env.example`):
 
 - `NEXT_PUBLIC_SUPABASE_URL` — Project API URL (`https://wlnguubhwjovjoolnrig.supabase.co`)
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — Project publishable key (`sb_publishable_...`)
-- `NEXT_PUBLIC_SITE_URL` *(optional)* — Explicit canonical origin for auth email redirect URLs (falls back to validated request `origin`/`host` headers or `http://localhost:3000`).
+- `NEXT_PUBLIC_SITE_URL` *(required in production, `https://...`)* — Explicit canonical origin for auth email redirects and invitation URLs (`origin.ts` fails closed in production if missing or invalid and ignores untrusted `Host` / `X-Forwarded-Host` headers unless listed in `ALLOWED_APP_HOSTS`; local HTTP fallback applies only in development).
 
-Never place `SUPABASE_SERVICE_ROLE_KEY` or `sb_secret_...` in `NEXT_PUBLIC_*` variables or browser code.
+Never place `SUPABASE_SERVICE_ROLE_KEY` or `sb_secret_...` in `NEXT_PUBLIC_*` variables or browser code. See [`docs/SECURITY.md`](./SECURITY.md) for full HTTP security headers, `Content-Security-Policy-Report-Only`, and origin hardening details.
 
 ---
 

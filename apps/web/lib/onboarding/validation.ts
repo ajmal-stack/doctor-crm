@@ -67,6 +67,7 @@ const RESERVED_CLINIC_SLUGS = new Set([
   "forgot-password",
   "health",
   "help",
+  "invite",
   "login",
   "logout",
   "onboarding",

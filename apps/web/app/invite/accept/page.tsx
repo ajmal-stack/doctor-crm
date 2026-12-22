@@ -9,6 +9,7 @@ import {
   getPendingInviteHashFromCookie,
 } from "@/lib/auth/guards";
 import type { ClinicRole } from "@/lib/rbac/permissions";
+import { isRateLimitedError } from "@/lib/supabase/rpc-envelope";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,7 @@ const VALID_STATES = new Set<InvitationViewState>([
   "already_member",
   "restricted_member",
   "clinic_unavailable",
+  "rate_limited",
 ]);
 
 export default async function AcceptInvitationPage({
@@ -87,6 +89,16 @@ export default async function AcceptInvitationPage({
   const { data, error } = await supabase.rpc("inspect_clinic_invitation", {
     p_token_hash: tokenHash,
   });
+
+  if (error && isRateLimitedError(error)) {
+    return (
+      <AcceptInvitationCard
+        state="rate_limited"
+        signedInEmail={user.email ?? null}
+        hasTokenContext
+      />
+    );
+  }
 
   const inspected = data?.[0];
   if (error || !inspected) {

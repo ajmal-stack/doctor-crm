@@ -48,7 +48,8 @@ export type InvitationViewState =
   | "invalid"
   | "already_member"
   | "restricted_member"
-  | "clinic_unavailable";
+  | "clinic_unavailable"
+  | "rate_limited";
 
 function isNextRedirectError(error: unknown): boolean {
   if (!error || typeof error !== "object") {
@@ -352,46 +353,65 @@ export function AcceptInvitationCard({
             state === "accepted" ||
             state === "invalid" ||
             state === "clinic_unavailable" ||
-            state === "restricted_member") && (
+            state === "restricted_member" ||
+            state === "rate_limited") && (
             <Result
-              status="error"
-              icon={<CloseCircleOutlined className="text-rose-600" />}
+              status={state === "rate_limited" ? "warning" : "error"}
+              icon={
+                state === "rate_limited" ? (
+                  <ExclamationCircleOutlined className="text-amber-600" />
+                ) : (
+                  <CloseCircleOutlined className="text-rose-600" />
+                )
+              }
               title={
-                state === "expired"
-                  ? "Invitation expired"
-                  : state === "revoked"
-                    ? "Invitation revoked"
-                    : state === "accepted"
-                      ? "Invitation already accepted"
-                      : state === "restricted_member"
-                        ? "Membership access restricted"
-                        : state === "clinic_unavailable"
-                          ? "Clinic unavailable"
-                          : "Invalid invitation link"
+                state === "rate_limited"
+                  ? "Too many verification checks"
+                  : state === "expired"
+                    ? "Invitation expired"
+                    : state === "revoked"
+                      ? "Invitation revoked"
+                      : state === "accepted"
+                        ? "Invitation already accepted"
+                        : state === "restricted_member"
+                          ? "Membership access restricted"
+                          : state === "clinic_unavailable"
+                            ? "Clinic unavailable"
+                            : "Invalid invitation link"
               }
               subTitle={
-                state === "expired"
-                  ? "This invitation link has passed its expiration time. Ask your clinic owner to send a fresh invitation."
-                  : state === "revoked"
-                    ? "This invitation was revoked or replaced by the clinic owner. Request a current invitation link if needed."
-                    : state === "accepted"
-                      ? "This invitation link has already been used and cannot be replayed."
-                      : state === "restricted_member"
-                        ? "Your previous membership in this clinic is suspended or inactive and cannot be reactivated through an invitation. Contact your clinic owner."
-                        : state === "clinic_unavailable"
-                          ? "This clinic or inviting owner is not currently active."
-                          : "This invitation token could not be verified. Check that you opened the complete link."
+                state === "rate_limited"
+                  ? "You have checked this invitation link too many times in a short period. Please wait a few minutes and reload the page — your invitation session has been preserved."
+                  : state === "expired"
+                    ? "This invitation link has passed its expiration time. Ask your clinic owner to send a fresh invitation."
+                    : state === "revoked"
+                      ? "This invitation was revoked or replaced by the clinic owner. Request a current invitation link if needed."
+                      : state === "accepted"
+                        ? "This invitation link has already been used and cannot be replayed."
+                        : state === "restricted_member"
+                          ? "Your previous membership in this clinic is suspended or inactive and cannot be reactivated through an invitation. Contact your clinic owner."
+                          : state === "clinic_unavailable"
+                            ? "This clinic or inviting owner is not currently active."
+                            : "This invitation token could not be verified. Check that you opened the complete link."
               }
               extra={
-                <Button
-                  type="primary"
-                  block
-                  size="large"
-                  loading={isClearing}
-                  onClick={handleClear}
-                >
-                  Clear and continue
-                </Button>
+                state === "rate_limited" ? (
+                  <Link href="/post-auth" className="block w-full">
+                    <Button type="primary" block size="large">
+                      Return to workspace
+                    </Button>
+                  </Link>
+                ) : (
+                  <Button
+                    type="primary"
+                    block
+                    size="large"
+                    loading={isClearing}
+                    onClick={handleClear}
+                  >
+                    Clear and continue
+                  </Button>
+                )
               }
             />
           )}

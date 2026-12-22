@@ -7,6 +7,10 @@ import {
   getClinicAccessState,
 } from "@/lib/auth/guards";
 import {
+  isRateLimitedError,
+  parseRpcEnvelope,
+} from "@/lib/supabase/rpc-envelope";
+import {
   buildCandidateSlugs,
   type OnboardingFieldErrors,
   type OnboardingFormInput,
@@ -32,8 +36,10 @@ export interface CreateClinicActionResult {
     | "ALREADY_ONBOARDED"
     | "DUPLICATE_SLUG"
     | "IDEMPOTENCY_CONFLICT"
+    | "RATE_LIMITED"
     | "PROVISIONING_FAILED";
   message?: string;
+  retryAfterSeconds?: number;
   fieldErrors?: OnboardingFieldErrors;
   step?: number;
   suggestedSlug?: string;
@@ -96,11 +102,22 @@ export async function checkSlugAvailabilityAction(
   );
 
   if (error) {
+    if (isRateLimitedError(error)) {
+      return {
+        ok: false,
+        available: false,
+        slug,
+        message:
+          "Too many availability checks. Please wait a moment before trying again.",
+      };
+    }
+
     return {
       ok: false,
       available: false,
       slug,
-      message: "Could not verify slug availability right now. You can continue and validate on submit.",
+      message:
+        "Could not verify slug availability right now. You can continue and validate on submit.",
     };
   }
 
@@ -193,7 +210,7 @@ export async function createClinicAction(
     // SHA-256 request hash verification confirms or rejects the payload.
   }
 
-  const { data: createdClinic, error } = await supabase.rpc(
+  const { data: rpcData, error: rpcError } = await supabase.rpc(
     "create_clinic_with_owner",
     {
       p_name: data.clinicName,
@@ -212,13 +229,47 @@ export async function createClinicAction(
     }
   );
 
-  if (error) {
-    const errText = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+  const parsed = parseRpcEnvelope<{ id: string; slug: string }>(
+    rpcData,
+    rpcError
+  );
+
+  if (!parsed.ok) {
+    const errText = `${parsed.message ?? ""} ${parsed.details ?? ""}`.toLowerCase();
+
+    if (isRateLimitedError(parsed)) {
+      const waitMsg = parsed.retryAfterSeconds
+        ? `Too many clinic creation attempts. Please retry in about ${parsed.retryAfterSeconds} seconds.`
+        : "Too many clinic creation attempts. Please wait a few minutes and try again.";
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        retryAfterSeconds: parsed.retryAfterSeconds,
+        message: waitMsg,
+      };
+    }
 
     if (
+      parsed.code === "RESERVED_SLUG" ||
+      errText.includes("workspace slug is reserved") ||
+      errText.includes("clinics_slug_reserved_check")
+    ) {
+      return {
+        ok: false,
+        code: "VALIDATION_ERROR",
+        step: 0,
+        fieldErrors: {
+          slug: "This workspace slug is reserved. Please choose another.",
+        },
+        message: "This workspace slug is reserved. Please choose another.",
+      };
+    }
+
+    if (
+      parsed.code === "IDEMPOTENCY_CONFLICT" ||
       errText.includes("idempotency key conflict") ||
       errText.includes("request hash") ||
-      (error.code === "23505" && errText.includes("idempotency"))
+      (parsed.code === "23505" && errText.includes("idempotency"))
     ) {
       return {
         ok: false,
@@ -229,8 +280,9 @@ export async function createClinicAction(
     }
 
     if (
-      error.code === "23505" &&
-      (errText.includes("clinics_slug_key") || errText.includes("slug"))
+      parsed.code === "DUPLICATE_SLUG" ||
+      (parsed.code === "23505" &&
+        (errText.includes("clinics_slug_key") || errText.includes("slug")))
     ) {
       const suggestedSlug = await findSuggestedAvailableSlug(
         supabase,
@@ -252,6 +304,7 @@ export async function createClinicAction(
     }
 
     if (
+      parsed.code === "ALREADY_ONBOARDED" ||
       errText.includes("already belongs to a clinic") ||
       errText.includes("clinic ownership limit")
     ) {
@@ -270,7 +323,7 @@ export async function createClinicAction(
       redirect("/dashboard");
     }
 
-    if (error.code === "42501") {
+    if (parsed.code === "MEMBERSHIP_RESTRICTED" || parsed.code === "42501") {
       return {
         ok: false,
         code: "MEMBERSHIP_RESTRICTED",
@@ -279,7 +332,11 @@ export async function createClinicAction(
       };
     }
 
-    if (error.code === "23514" || error.code === "22023") {
+    if (
+      parsed.code === "VALIDATION_ERROR" ||
+      parsed.code === "23514" ||
+      parsed.code === "22023"
+    ) {
       return {
         ok: false,
         code: "VALIDATION_ERROR",
@@ -295,6 +352,8 @@ export async function createClinicAction(
         "We could not complete clinic provisioning right now. No partial clinic records were saved. Please try again.",
     };
   }
+
+  const createdClinic = parsed.data;
 
   if (!createdClinic) {
     return {

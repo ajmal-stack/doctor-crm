@@ -348,14 +348,7 @@ export type Database = {
     Functions: {
       accept_clinic_invitation: {
         Args: { p_token_hash: string }
-        Returns: {
-          clinic_id: string
-          clinic_name: string
-          clinic_slug: string
-          membership_id: string
-          role: Database["public"]["Enums"]["clinic_role"]
-          status: Database["public"]["Enums"]["clinic_member_status"]
-        }[]
+        Returns: Json
       }
       check_clinic_slug_available: {
         Args: { p_slug: string }
@@ -369,15 +362,7 @@ export type Database = {
           p_role: Database["public"]["Enums"]["clinic_role"]
           p_token_hash: string
         }
-        Returns: {
-          clinic_id: string
-          created_at: string
-          email: string
-          expires_at: string
-          id: string
-          role: Database["public"]["Enums"]["clinic_role"]
-          status: Database["public"]["Enums"]["invitation_status"]
-        }[]
+        Returns: Json
       }
       create_clinic_with_owner: {
         Args: {
@@ -396,29 +381,7 @@ export type Database = {
           p_state?: string
           p_timezone?: string
         }
-        Returns: {
-          address: string | null
-          city: string | null
-          created_at: string
-          created_by: string
-          email: string | null
-          id: string
-          name: string
-          onboarding_idempotency_key: string | null
-          onboarding_request_hash: string | null
-          phone: string | null
-          pincode: string | null
-          slug: string
-          state: string | null
-          status: Database["public"]["Enums"]["clinic_status"]
-          updated_at: string
-        }
-        SetofOptions: {
-          from: "*"
-          to: "clinics"
-          isOneToOne: true
-          isSetofReturn: false
-        }
+        Returns: Json
       }
       get_clinic_staff_directory: {
         Args: { p_clinic_id: string }
@@ -434,6 +397,16 @@ export type Database = {
           status: Database["public"]["Enums"]["clinic_member_status"]
           updated_at: string
           user_id: string
+        }[]
+      }
+      get_user_profile_integrity_summary: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          auth_users_count: number
+          checked_at: string
+          missing_profiles_count: number
+          orphan_profiles_count: number
+          profiles_count: number
         }[]
       }
       inspect_clinic_invitation: {
@@ -452,54 +425,25 @@ export type Database = {
           p_invitation_id: string
           p_new_token_hash: string
         }
-        Returns: {
-          clinic_id: string
-          created_at: string
-          email: string
-          expires_at: string
-          id: string
-          role: Database["public"]["Enums"]["clinic_role"]
-          status: Database["public"]["Enums"]["invitation_status"]
-        }[]
+        Returns: Json
       }
       revoke_clinic_invitation: {
         Args: { p_invitation_id: string }
-        Returns: {
-          clinic_id: string
-          email: string
-          id: string
-          revoked_at: string
-          role: Database["public"]["Enums"]["clinic_role"]
-          status: Database["public"]["Enums"]["invitation_status"]
-        }[]
+        Returns: Json
       }
       update_clinic_member_role: {
         Args: {
           p_membership_id: string
           p_new_role: Database["public"]["Enums"]["clinic_role"]
         }
-        Returns: {
-          clinic_id: string
-          id: string
-          role: Database["public"]["Enums"]["clinic_role"]
-          status: Database["public"]["Enums"]["clinic_member_status"]
-          updated_at: string
-          user_id: string
-        }[]
+        Returns: Json
       }
       update_clinic_member_status: {
         Args: {
           p_membership_id: string
           p_new_status: Database["public"]["Enums"]["clinic_member_status"]
         }
-        Returns: {
-          clinic_id: string
-          id: string
-          role: Database["public"]["Enums"]["clinic_role"]
-          status: Database["public"]["Enums"]["clinic_member_status"]
-          updated_at: string
-          user_id: string
-        }[]
+        Returns: Json
       }
     }
     Enums: {

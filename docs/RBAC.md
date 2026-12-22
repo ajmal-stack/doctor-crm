@@ -200,6 +200,12 @@ Audit `metadata` never includes raw tokens, `token_hash`, passwords, or sensitiv
 
 ---
 
+## Phase 2.5 Security Hardening Cross-Reference
+
+In Phase 2.5 (`20261222171527`, `20261222174322`), all mutating staff/invitation RPCs (`create_clinic_invitation`, `revoke_clinic_invitation`, `regenerate_clinic_invitation`, `accept_clinic_invitation`, `update_clinic_member_role`, `update_clinic_member_status`) were upgraded to structured `jsonb` response envelopes (`parseRpcEnvelope` in TypeScript) with outer rate-limit transaction safety, inner subtransaction business rollback, PostgREST HTTP status/header integration, `audit_logs` immutability triggers, and fail-closed invite/timestamp constraints (`SET NULL` compatible). See [`docs/SECURITY.md`](./SECURITY.md).
+
+---
+
 ## Security & Browser Verification Summary
 
 - Executed all **30 mandatory Phase 2.4 security tests**, **all 3 invitable roles** (`manager`, `doctor`, `receptionist`), **18 individual Phase 2.3 security regression checks**, **Phase 2.2 recovery regression checks**, true HTTP multi-connection concurrency races (**revoke winning vs accept**, **regenerate winning vs accept**, **clinic suspension racing accept**, **concurrent role vs status mutation**, **concurrent clinic creations**), and verified production `Set-Cookie` security headers against project `wlnguubhwjovjoolnrig` and live Next.js App Router endpoints.
