@@ -233,6 +233,7 @@ export function OverviewView({
                 strokeColor="#0f766e"
                 railColor="#e2e8f0"
                 size="small"
+                aria-label="Clinic workspace setup readiness"
               />
             </div>
 

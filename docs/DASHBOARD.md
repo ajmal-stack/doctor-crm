@@ -148,10 +148,7 @@ Navigation visibility is strictly a UI presentation layer; enforcement remains s
 - **Profile Security Verification:**
   - Confirmed only `(full_name, phone, avatar_url)` are mutable via `updateOwnProfileAction` and `public.profiles` privileges; cross-user profile updates affect `0` rows under `profiles_update_own` RLS; updating `id` or `updated_at` fails (`42501`); invalid names, phones, `http://`, `javascript:`, `data:`, and `https://localhost` avatar URLs are rejected on client and DB (`23514`); valid changes persist across reload and sign-out/sign-in; no server-side fetching occurs for `avatar_url`.
 - **Responsive UI, Console & Browser Findings (`375x812`, `768x1024`, `1440x900`):**
-  - Clean layout without unintended horizontal overflow; `0` `console.error`, `0` `pageerror`, `0` `securitypolicyviolation` CSP events, and `0` HTTP `>= 500` responses across verified runs.
-  - **Pre-existing Non-Blocking Browser Advisories Documented:**
-    - Chrome logs `[warn] Error with Permissions-Policy header: Unrecognized feature: 'browsing-topics'` from `apps/web/next.config.ts` (`Permissions-Policy` header).
-    - Chrome DevTools reports `1` pre-existing Ant Design `Select` internal input `id`/`name` accessibility issue on `/dashboard/staff` (`Role`/`Status` filter dropdowns).
+  - Clean layout without unintended horizontal overflow; `0` `console.error`, `0` `console.warn`, `0` `pageerror`, `0` `securitypolicyviolation` CSP events, and `0` HTTP `>= 500` responses after Phase 2.7 header (`Permissions-Policy: camera=(), microphone=(), geolocation=()`) and accessibility refinements (`100` Accessibility score on `/dashboard` and `/dashboard/staff`, `0` form-field ID/autocomplete advisories).
 
 ---
 

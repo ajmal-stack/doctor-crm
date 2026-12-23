@@ -1,0 +1,322 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { sanitizeRedirectPath } from "@/lib/auth/redirects";
+import {
+  normalizeEmail,
+  validateConfirmPassword,
+  validateEmail,
+  validateFullName,
+  validatePassword,
+  validateRegisterInput,
+} from "@/lib/auth/validation";
+import {
+  buildDashboardHref,
+  getActiveNavKey,
+  getAuthorizedNavGroups,
+  getDashboardBreadcrumbs,
+  getFutureClinicalModulesForRole,
+  getInitials,
+} from "@/lib/dashboard/navigation";
+import {
+  generateClinicSlug,
+  normalizeIndianPhone,
+  validateClinicSlug,
+  validateIndianPhone,
+  validateOnboardingInput,
+  validateOptionalPinCode,
+} from "@/lib/onboarding/validation";
+import {
+  sanitizeSafeAvatarUrl,
+  validateProfileUpdateInput,
+} from "@/lib/profile/validation";
+import {
+  hashInvitationToken,
+  isValidRawInvitationToken,
+  validateStaffInvitationInput,
+} from "@/lib/rbac/invitations";
+import {
+  hasClinicPermission,
+  hasPlatformPermission,
+  isInvitableClinicRole,
+} from "@/lib/rbac/permissions";
+import {
+  isRateLimitedError,
+  parseRpcEnvelope,
+} from "@/lib/supabase/rpc-envelope";
+
+describe("Authentication validation", () => {
+  it("normalizes and validates email addresses", () => {
+    assert.equal(normalizeEmail("  Dr.User@Clinic.IN "), "dr.user@clinic.in");
+    assert.equal(validateEmail("valid@clinic.in"), null);
+    assert.ok(validateEmail(""));
+    assert.ok(validateEmail("not-an-email"));
+    assert.ok(validateEmail(`${"a".repeat(250)}@b.com`));
+  });
+
+  it("enforces full name bounds and control-character checks", () => {
+    assert.equal(validateFullName("Dr. Ananya Rao"), null);
+    assert.ok(validateFullName("A"));
+    assert.ok(validateFullName("A".repeat(101)));
+    assert.ok(validateFullName("Dr.\x07Bad"));
+  });
+
+  it("enforces password complexity and registration terms", () => {
+    assert.equal(validatePassword("ValidPass123"), null);
+    assert.ok(validatePassword("short1A"));
+    assert.ok(validatePassword("alllowercase123"));
+    assert.ok(validatePassword("ALLUPPERCASE123"));
+    assert.ok(validatePassword("NoDigitsHere"));
+    assert.ok(validateConfirmPassword("ValidPass123", "Different123"));
+
+    const errors = validateRegisterInput({
+      fullName: "Dr. Test",
+      email: "test@clinic.in",
+      password: "ValidPass123",
+      confirmPassword: "ValidPass123",
+      termsAccepted: false,
+    });
+    assert.ok(errors?.termsAccepted);
+  });
+});
+
+describe("Open redirect sanitization", () => {
+  it("allows safe internal paths and preserves query/hash", () => {
+    assert.equal(
+      sanitizeRedirectPath("/dashboard/staff?clinic=123#invites"),
+      "/dashboard/staff?clinic=123#invites"
+    );
+    assert.equal(sanitizeRedirectPath("/onboarding"), "/onboarding");
+  });
+
+  it("blocks external URLs, protocol-relative paths, encoded slashes, and auth callback loops", () => {
+    assert.equal(sanitizeRedirectPath("https://evil.com/phish"), "/post-auth");
+    assert.equal(sanitizeRedirectPath("http://evil.com"), "/post-auth");
+    assert.equal(sanitizeRedirectPath("//evil.com/path"), "/post-auth");
+    assert.equal(sanitizeRedirectPath("/\\evil.com"), "/post-auth");
+    assert.equal(sanitizeRedirectPath("/%2fevil.com"), "/post-auth");
+    assert.equal(sanitizeRedirectPath("/%5cevil.com"), "/post-auth");
+    assert.equal(sanitizeRedirectPath("/dashboard\r\nSet-Cookie: a=1"), "/post-auth");
+    assert.equal(sanitizeRedirectPath("/auth/callback?next=/dashboard"), "/post-auth");
+    assert.equal(sanitizeRedirectPath("/auth/confirm", "/dashboard"), "/dashboard");
+  });
+});
+
+describe("Clinic onboarding validation", () => {
+  it("generates safe slugs and blocks reserved slugs", () => {
+    assert.equal(generateClinicSlug("Tiwari Health Care!"), "tiwari-health-care");
+    assert.equal(generateClinicSlug("Dashboard"), "dashboard-clinic");
+    assert.ok(validateClinicSlug("admin"));
+    assert.ok(validateClinicSlug("onboarding"));
+    assert.equal(validateClinicSlug("arogya-clinic"), null);
+  });
+
+  it("normalizes Indian phone numbers and validates PIN codes", () => {
+    assert.equal(normalizeIndianPhone("98765 43210"), "+919876543210");
+    assert.equal(normalizeIndianPhone("+91-9876543210"), "+919876543210");
+    assert.equal(normalizeIndianPhone("9999999999"), null);
+    assert.ok(validateIndianPhone("12345"));
+    assert.equal(validateOptionalPinCode("560038"), null);
+    assert.ok(validateOptionalPinCode("056001"));
+  });
+
+  it("locks MVP clinic preferences and rejects invalid durations", () => {
+    const valid = validateOnboardingInput({
+      clinicName: "Arogya Care Clinic",
+      slug: "arogya-care-clinic",
+      phone: "9876543210",
+      email: "  CARE@Arogya.in ",
+      address: "10 MG Road",
+      city: "Bengaluru",
+      state: "Karnataka",
+      pincode: "560001",
+      appointmentDuration: 15,
+      idempotencyKey: "11111111-1111-4111-8111-111111111111",
+    });
+    assert.equal(valid.ok, true);
+    if (valid.ok) {
+      assert.equal(valid.data.timezone, "Asia/Kolkata");
+      assert.equal(valid.data.currency, "INR");
+      assert.equal(valid.data.onlineBookingEnabled, false);
+      assert.equal(valid.data.email, "care@arogya.in");
+    }
+
+    const badDuration = validateOnboardingInput({
+      clinicName: "Arogya Care Clinic",
+      slug: "arogya-care-clinic",
+      phone: "9876543210",
+      appointmentDuration: 45,
+    });
+    assert.equal(badDuration.ok, false);
+    if (!badDuration.ok) {
+      assert.equal(badDuration.step, 2);
+      assert.ok(badDuration.fieldErrors.appointmentDuration);
+    }
+  });
+});
+
+describe("RBAC permissions & invitation helpers", () => {
+  it("restricts invitable roles and enforces deny-by-default permissions", () => {
+    assert.equal(isInvitableClinicRole("manager"), true);
+    assert.equal(isInvitableClinicRole("doctor"), true);
+    assert.equal(isInvitableClinicRole("receptionist"), true);
+    assert.equal(isInvitableClinicRole("owner"), false);
+    assert.equal(isInvitableClinicRole("platform_admin"), false);
+
+    assert.equal(hasClinicPermission("owner", "staff.invite"), true);
+    assert.equal(hasClinicPermission("owner", "subscription.manage"), true);
+    assert.equal(hasClinicPermission("owner", "clinical_records.access"), false);
+
+    assert.equal(hasClinicPermission("manager", "staff.view"), true);
+    assert.equal(hasClinicPermission("manager", "staff.invite"), false);
+    assert.equal(hasClinicPermission("manager", "staff.invitation.view"), false);
+    assert.equal(hasClinicPermission("manager", "subscription.manage"), false);
+
+    assert.equal(hasClinicPermission("doctor", "staff.view"), false);
+    assert.equal(hasClinicPermission("doctor", "clinical_records.access"), true);
+
+    assert.equal(hasClinicPermission("receptionist", "staff.view"), false);
+    assert.equal(hasClinicPermission("receptionist", "clinical_records.access"), false);
+
+    assert.equal(hasClinicPermission(null, "clinic.view"), false);
+    assert.equal(hasPlatformPermission(false, "platform.clinics.view"), false);
+    assert.equal(hasPlatformPermission(true, "platform.audit.view"), true);
+  });
+
+  it("validates invitation payloads and hashes only well-formed raw tokens", () => {
+    const valid = validateStaffInvitationInput({
+      clinicId: "11111111-1111-4111-8111-111111111111",
+      email: "  Doc@Clinic.IN ",
+      role: "doctor",
+    });
+    assert.equal(valid.ok, true);
+    if (valid.ok) {
+      assert.equal(valid.data.email, "doc@clinic.in");
+    }
+
+    const ownerAttempt = validateStaffInvitationInput({
+      clinicId: "11111111-1111-4111-8111-111111111111",
+      email: "owner@clinic.in",
+      role: "owner",
+    });
+    assert.equal(ownerAttempt.ok, false);
+
+    const sampleToken = "a".repeat(43);
+    assert.equal(isValidRawInvitationToken(sampleToken), true);
+    assert.equal(isValidRawInvitationToken("too-short"), false);
+    const hash = hashInvitationToken(sampleToken);
+    assert.match(hash ?? "", /^[0-9a-f]{64}$/);
+    assert.equal(hashInvitationToken("bad"), null);
+  });
+});
+
+describe("Profile validation & SSRF-safe URL rules", () => {
+  it("accepts valid HTTPS public URLs and rejects unsafe schemes/hosts", () => {
+    assert.equal(
+      sanitizeSafeAvatarUrl("https://cdn.example.com/u/doc.png"),
+      "https://cdn.example.com/u/doc.png"
+    );
+    assert.equal(sanitizeSafeAvatarUrl("http://example.com/doc.png"), null);
+    assert.equal(sanitizeSafeAvatarUrl("javascript:alert(1)"), null);
+    assert.equal(sanitizeSafeAvatarUrl("data:image/png;base64,AAAA"), null);
+    assert.equal(sanitizeSafeAvatarUrl("https://localhost/doc.png"), null);
+    assert.equal(sanitizeSafeAvatarUrl("https://127.0.0.1/doc.png"), null);
+    assert.equal(
+      sanitizeSafeAvatarUrl("https://user:pass@example.com/doc.png"),
+      null
+    );
+  });
+
+  it("validates allowed personal profile fields consistently with DB checks", () => {
+    const okResult = validateProfileUpdateInput({
+      fullName: "  Dr.   Aditi  Sharma ",
+      phone: " +91   9876543210 ",
+      avatarUrl: "",
+    });
+    assert.equal(okResult.ok, true);
+    if (okResult.ok) {
+      assert.equal(okResult.data.fullName, "Dr. Aditi Sharma");
+      assert.equal(okResult.data.phone, "+91 9876543210");
+      assert.equal(okResult.data.avatarUrl, null);
+    }
+
+    const badResult = validateProfileUpdateInput({
+      fullName: "A",
+      phone: "123",
+      avatarUrl: "http://localhost:3000/bad.png",
+    });
+    assert.equal(badResult.ok, false);
+    if (!badResult.ok) {
+      assert.ok(badResult.fieldErrors.fullName);
+      assert.ok(badResult.fieldErrors.phone);
+      assert.ok(badResult.fieldErrors.avatarUrl);
+    }
+  });
+});
+
+describe("RPC envelope parser", () => {
+  it("extracts success envelopes, HTTP 429 retry guidance, and non-2xx PostgREST errors", () => {
+    const okEnv = parseRpcEnvelope<{ id: string }>(
+      { ok: true, message: "Created", data: { id: "clinic-1" } },
+      null
+    );
+    assert.equal(okEnv.ok, true);
+    if (okEnv.ok) {
+      assert.equal(okEnv.data.id, "clinic-1");
+    }
+
+    const rateErr = parseRpcEnvelope(null, {
+      status: 429,
+      code: "RATE_LIMITED",
+      message: "Too many requests",
+      retry_after_seconds: 120,
+    });
+    assert.equal(rateErr.ok, false);
+    assert.equal(isRateLimitedError(rateErr), true);
+    if (!rateErr.ok) {
+      assert.equal(rateErr.retryAfterSeconds, 120);
+    }
+
+    const invalid = parseRpcEnvelope("corrupt", null);
+    assert.equal(invalid.ok, false);
+    if (!invalid.ok) {
+      assert.equal(invalid.code, "INVALID_RESPONSE");
+    }
+  });
+});
+
+describe("Role-based dashboard navigation", () => {
+  it("filters sidebar groups by active clinic role permissions", () => {
+    const ownerGroups = getAuthorizedNavGroups("owner");
+    const ownerKeys = ownerGroups.flatMap((g) => g.items.map((i) => i.key));
+    assert.ok(ownerKeys.includes("staff"));
+    assert.ok(ownerKeys.includes("billing"));
+
+    const managerGroups = getAuthorizedNavGroups("manager");
+    const managerKeys = managerGroups.flatMap((g) => g.items.map((i) => i.key));
+    assert.ok(managerKeys.includes("staff"));
+    assert.ok(managerKeys.includes("reports"));
+    assert.equal(managerKeys.includes("billing"), false);
+
+    const doctorGroups = getAuthorizedNavGroups("doctor");
+    const doctorKeys = doctorGroups.flatMap((g) => g.items.map((i) => i.key));
+    assert.equal(doctorKeys.includes("staff"), false);
+    assert.equal(doctorKeys.includes("devices"), false);
+    assert.equal(doctorKeys.includes("billing"), false);
+    assert.ok(doctorKeys.includes("overview"));
+    assert.ok(doctorKeys.includes("clinic"));
+    assert.ok(doctorKeys.includes("profile"));
+
+    const clinicalModules = getFutureClinicalModulesForRole("receptionist");
+    assert.equal(clinicalModules.every((m) => m.disabled && m.comingSoon), true);
+  });
+
+  it("preserves clinic query parameter, computes breadcrumbs, and renders safe initials", () => {
+    const href = buildDashboardHref("/dashboard/staff", "clinic-abc");
+    assert.equal(href, "/dashboard/staff?clinic=clinic-abc");
+    assert.equal(getActiveNavKey("/dashboard/clinic"), "clinic");
+    assert.equal(getDashboardBreadcrumbs("/dashboard/profile", "c1").at(-1)?.label, "My Profile");
+    assert.equal(getInitials("Dr. Aditi Sharma"), "DS");
+    assert.equal(getInitials("Ajmal"), "AJ");
+    assert.equal(getInitials(""), "DC");
+  });
+});

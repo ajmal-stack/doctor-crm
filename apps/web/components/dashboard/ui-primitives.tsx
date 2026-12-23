@@ -93,7 +93,7 @@ export function SectionCard({
     >
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <Title level={4} className="!mb-0.5 !text-base !font-semibold !text-slate-900">
+          <Title level={3} className="!mb-0.5 !text-base !font-semibold !text-slate-900">
             {title}
           </Title>
           {description ? (

@@ -135,7 +135,7 @@ And set PostgREST transaction-local HTTP metadata:
   - `X-Frame-Options: DENY`
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
-  - `Permissions-Policy: camera=(), microphone=(), geolocation=(), browsing-topics=()`
+  - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
   - `Cache-Control: private, no-store, no-cache, max-age=0, must-revalidate`, `Pragma: no-cache`, and `X-Robots-Tag: noindex, nofollow, noarchive` on `/auth/*`, `/invite/*`, `/dashboard/*`, `/onboarding/*`, `/post-auth/*`, `/reset-password/*`, and `/verify-email/*`
   - `Strict-Transport-Security: max-age=31536000` (emitted dynamically in production HTTPS deployments only; excludes `includeSubDomains` and `preload` until domain scope is verified)
   - `Content-Security-Policy-Report-Only`:

@@ -210,6 +210,7 @@ function InviteStaffModal({
             prefix={<MailOutlined className="text-slate-400" />}
             type="email"
             size="large"
+            autoComplete="email"
             placeholder="staff.member@clinic.com"
             disabled={isSubmitting}
           />
@@ -907,6 +908,8 @@ export function StaffManagementView({
         >
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Input
+              id="staff-directory-search"
+              name="staffSearch"
               allowClear
               prefix={<SearchOutlined className="text-slate-400" />}
               placeholder="Search by name, email, or phone"
@@ -917,6 +920,7 @@ export function StaffManagementView({
             />
             <div className="flex flex-wrap gap-2">
               <Select
+                id="staff-role-filter"
                 value={roleFilter}
                 onChange={(val) => setRoleFilter(val)}
                 aria-label="Filter by role"
@@ -930,6 +934,7 @@ export function StaffManagementView({
                 ]}
               />
               <Select
+                id="staff-status-filter"
                 value={statusFilter}
                 onChange={(val) => setStatusFilter(val)}
                 aria-label="Filter by status"

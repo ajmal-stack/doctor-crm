@@ -90,8 +90,11 @@ export function UserMenu({
       <Button
         type="text"
         className="flex !h-10 items-center gap-2 !rounded-lg !px-2 hover:!bg-slate-100"
-        aria-label="Open account menu"
+        title="Account menu"
       >
+        <span className="sr-only">
+          {`Account menu for ${fullName}, ${getClinicRoleLabel(currentRole)}`}
+        </span>
         <Avatar
           size={32}
           src={safeAvatarUrl ?? undefined}

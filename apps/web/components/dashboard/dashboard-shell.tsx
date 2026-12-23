@@ -249,7 +249,7 @@ export function DashboardShell({
             aria-expanded={!collapsed}
             className="flex !h-9 items-center justify-center !rounded-lg !text-slate-200 hover:!bg-white/10 hover:!text-white"
           >
-            {!isCollapsed ? <span className="text-xs">Collapse menu</span> : null}
+            {!isCollapsed ? <span className="text-xs">Collapse sidebar</span> : null}
           </Button>
         </div>
       ) : null}
