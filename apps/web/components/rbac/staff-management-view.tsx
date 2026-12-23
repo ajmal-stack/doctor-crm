@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowLeftOutlined,
   CheckCircleOutlined,
   CopyOutlined,
   DeleteOutlined,
@@ -32,13 +31,9 @@ import {
   Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { LogoutButton } from "@/components/auth/logout-button";
-import type {
-  ClinicMembershipSummary,
-  ClinicSummary,
-} from "@/lib/auth/clinic-context";
+import { PageHeader, StatusBadge } from "@/components/dashboard/ui-primitives";
+import type { ClinicSummary } from "@/lib/auth/clinic-context";
 import { validateEmail } from "@/lib/auth/validation";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
 import {
@@ -61,7 +56,7 @@ import {
   type InvitationStatus,
 } from "@/lib/rbac/permissions";
 
-const { Paragraph, Text, Title } = Typography;
+const { Paragraph, Text } = Typography;
 
 export interface StaffDirectoryRow {
   membershipId: string;
@@ -343,7 +338,6 @@ export function StaffManagementView({
   clinic,
   currentUserId,
   currentRole,
-  memberships,
   directory,
   invitations,
   defaultExpiryHours,
@@ -351,7 +345,6 @@ export function StaffManagementView({
   clinic: ClinicSummary;
   currentUserId: string;
   currentRole: ClinicRole;
-  memberships: ClinicMembershipSummary[];
   directory: StaffDirectoryRow[];
   invitations: PendingInvitationRow[];
   defaultExpiryHours: number;
@@ -771,74 +764,30 @@ export function StaffManagementView({
   ];
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-6 sm:px-6 sm:py-8">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Link href={`/dashboard?clinic=${encodeURIComponent(clinic.id)}`}>
-              <Button icon={<ArrowLeftOutlined />} aria-label="Back to dashboard">
-                Dashboard
-              </Button>
-            </Link>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Title level={3} className="!mb-0">
-                  Staff Management
-                </Title>
-                <Tag className={getRoleTagClass(currentRole)}>
-                  {getClinicRoleLabel(currentRole)}
-                </Tag>
-              </div>
-              <Text type="secondary">
-                {clinic.name} (<span className="font-mono">/{clinic.slug}</span>)
-              </Text>
-            </div>
-          </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Staff Management"
+        subtitle={`${clinic.name} (/${clinic.slug}) · Manage clinic team directory, invitations, and role permissions.`}
+        badge={
+          <StatusBadge label={getClinicRoleLabel(currentRole)} tone="info" />
+        }
+        actions={
+          canInvite ? (
+            <Button
+              type="primary"
+              icon={<UserAddOutlined />}
+              onClick={() => {
+                setActionError(null);
+                setInviteModalOpen(true);
+              }}
+            >
+              Invite Staff
+            </Button>
+          ) : undefined
+        }
+      />
 
-          <div className="flex flex-wrap items-center gap-2">
-            {canInvite && (
-              <Button
-                type="primary"
-                icon={<UserAddOutlined />}
-                onClick={() => {
-                  setActionError(null);
-                  setInviteModalOpen(true);
-                }}
-              >
-                Invite Staff
-              </Button>
-            )}
-            <LogoutButton />
-          </div>
-        </div>
-
-        {memberships.length > 1 && (
-          <Card size="small" className="rounded-xl border-slate-200">
-            <div className="flex flex-wrap items-center gap-2">
-              <Text type="secondary" className="text-xs font-medium">
-                Active Clinics:
-              </Text>
-              {memberships.map((m) => (
-                <Link
-                  key={m.clinic_id}
-                  href={`/dashboard/staff?clinic=${encodeURIComponent(m.clinic_id)}`}
-                >
-                  <Tag
-                    className={
-                      m.clinic_id === clinic.id
-                        ? "m-0 cursor-pointer border-teal-500 bg-teal-50 text-teal-900"
-                        : "m-0 cursor-pointer border-slate-300 bg-white text-slate-700"
-                    }
-                  >
-                    {m.clinics?.name ?? m.clinic_id} ({getClinicRoleLabel(m.role)})
-                  </Tag>
-                </Link>
-              ))}
-            </div>
-          </Card>
-        )}
-
-        {!canInvite && (
+      {!canInvite && (
           <Alert
             type="info"
             showIcon
@@ -1176,7 +1125,6 @@ export function StaffManagementView({
             }}
           />
         ) : null}
-      </div>
-    </main>
+    </div>
   );
 }

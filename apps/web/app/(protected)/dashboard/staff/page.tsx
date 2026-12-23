@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { AccessDeniedState } from "@/components/rbac/access-denied-state";
 import {
   type PendingInvitationRow,
@@ -6,6 +7,7 @@ import {
   type StaffDirectoryRow,
 } from "@/components/rbac/staff-management-view";
 import { authorizeClinicPermission } from "@/lib/auth/guards";
+import { loadUserProfileRecord } from "@/lib/dashboard/data";
 import {
   getConfiguredInvitationExpiryHours,
   isValidUuid,
@@ -39,17 +41,31 @@ export default async function StaffManagementPage({
     requestedClinicId
   );
 
+  const { supabase, user, memberships, clinic, role } = authResult.context;
+  const profile = await loadUserProfileRecord(supabase, user);
+
   if (!authResult.authorized) {
     return (
-      <AccessDeniedState
-        clinicName={authResult.context.clinic.name}
-        role={authResult.context.role}
-        requiredAccessLabel="Clinic Owner (full management) or Clinic Manager (read-only directory)"
-      />
+      <DashboardShell
+        clinicId={clinic.id}
+        clinicName={clinic.name}
+        clinicSlug={clinic.slug}
+        currentRole={role}
+        memberships={memberships}
+        userFullName={profile.fullName}
+        userEmail={user.email ?? null}
+        userAvatarUrl={profile.avatarUrl}
+      >
+        <AccessDeniedState
+          embedded
+          clinicId={clinic.id}
+          clinicName={clinic.name}
+          role={role}
+          requiredAccessLabel="Clinic Owner (full management) or Clinic Manager (read-only directory)"
+        />
+      </DashboardShell>
     );
   }
-
-  const { supabase, user, memberships, clinic, role } = authResult.context;
 
   const { data: directoryRows } = await supabase.rpc(
     "get_clinic_staff_directory",
@@ -97,14 +113,24 @@ export default async function StaffManagementPage({
   }
 
   return (
-    <StaffManagementView
-      clinic={clinic}
-      currentUserId={user.id}
+    <DashboardShell
+      clinicId={clinic.id}
+      clinicName={clinic.name}
+      clinicSlug={clinic.slug}
       currentRole={role}
       memberships={memberships}
-      directory={directory}
-      invitations={invitations}
-      defaultExpiryHours={getConfiguredInvitationExpiryHours()}
-    />
+      userFullName={profile.fullName}
+      userEmail={user.email ?? null}
+      userAvatarUrl={profile.avatarUrl}
+    >
+      <StaffManagementView
+        clinic={clinic}
+        currentUserId={user.id}
+        currentRole={role}
+        directory={directory}
+        invitations={invitations}
+        defaultExpiryHours={getConfiguredInvitationExpiryHours()}
+      />
+    </DashboardShell>
   );
 }

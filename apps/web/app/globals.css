@@ -5,8 +5,50 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 
 :root {
-  --background: #f8fafc;
+  --background: #f5f7fa;
   --foreground: #0f172a;
+  --dc-primary: #0f766e;
+  --dc-primary-hover: #115e59;
+  --dc-sidebar: #102b3c;
+  --dc-sidebar-border: #1e3f54;
+  --dc-surface: #ffffff;
+  --dc-border: #e2e8f0;
+  --dc-text-secondary: #475569;
+  --dc-text-muted: #64748b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.dc-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 1000;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  background-color: #102b3c;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.dc-skip-link:focus {
+  left: 1rem;
+  top: 1rem;
 }
 
 @theme inline {

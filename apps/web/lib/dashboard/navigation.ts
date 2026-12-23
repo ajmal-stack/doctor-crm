@@ -1,0 +1,259 @@
+import {
+  type ClinicPermission,
+  type ClinicRole,
+  hasClinicPermission,
+} from "@/lib/rbac/permissions";
+
+export type DashboardNavIconKey =
+  | "overview"
+  | "staff"
+  | "appointments"
+  | "patients"
+  | "doctors"
+  | "schedules"
+  | "queue"
+  | "devices"
+  | "reports"
+  | "billing"
+  | "clinic"
+  | "profile";
+
+export interface DashboardNavItem {
+  key: string;
+  label: string;
+  icon: DashboardNavIconKey;
+  href?: string;
+  disabled?: boolean;
+  comingSoon?: boolean;
+  requiredPermission?: ClinicPermission;
+  description?: string;
+}
+
+export interface DashboardNavGroup {
+  id: "workspace" | "clinical-future" | "management-future" | "preferences";
+  label: string;
+  items: DashboardNavItem[];
+}
+
+export interface BreadcrumbSegment {
+  label: string;
+  href?: string;
+}
+
+const RAW_NAV_GROUPS: readonly DashboardNavGroup[] = [
+  {
+    id: "workspace",
+    label: "Workspace",
+    items: [
+      {
+        key: "overview",
+        label: "Overview",
+        href: "/dashboard",
+        icon: "overview",
+        requiredPermission: "clinic.view",
+      },
+      {
+        key: "staff",
+        label: "Staff Management",
+        href: "/dashboard/staff",
+        icon: "staff",
+        requiredPermission: "staff.view",
+      },
+    ],
+  },
+  {
+    id: "clinical-future",
+    label: "Clinical Modules — Future",
+    items: [
+      {
+        key: "appointments",
+        label: "Appointments",
+        icon: "appointments",
+        disabled: true,
+        comingSoon: true,
+        requiredPermission: "appointments.view",
+        description: "Patient appointment booking and slot scheduling.",
+      },
+      {
+        key: "patients",
+        label: "Patients",
+        icon: "patients",
+        disabled: true,
+        comingSoon: true,
+        requiredPermission: "patients.view",
+        description: "Patient registry, demographics, and visit history.",
+      },
+      {
+        key: "doctors",
+        label: "Doctors",
+        icon: "doctors",
+        disabled: true,
+        comingSoon: true,
+        requiredPermission: "clinic.view",
+        description: "Practitioner profiles, specialties, and room assignments.",
+      },
+      {
+        key: "schedules",
+        label: "Schedules",
+        icon: "schedules",
+        disabled: true,
+        comingSoon: true,
+        requiredPermission: "schedules.manage",
+        description: "OPD timings, consultation windows, and leave calendars.",
+      },
+      {
+        key: "queue",
+        label: "Live Queue",
+        icon: "queue",
+        disabled: true,
+        comingSoon: true,
+        requiredPermission: "queues.manage",
+        description: "Token flow, check-ins, and consultation room status.",
+      },
+    ],
+  },
+  {
+    id: "management-future",
+    label: "Management — Future",
+    items: [
+      {
+        key: "devices",
+        label: "Display Devices",
+        icon: "devices",
+        disabled: true,
+        comingSoon: true,
+        requiredPermission: "staff.view",
+        description: "Waiting-area TV token boards and device pairing.",
+      },
+      {
+        key: "reports",
+        label: "Reports",
+        icon: "reports",
+        disabled: true,
+        comingSoon: true,
+        requiredPermission: "staff.view",
+        description: "Operational analytics, utilization, and clinic exports.",
+      },
+      {
+        key: "billing",
+        label: "Billing and Subscription",
+        icon: "billing",
+        disabled: true,
+        comingSoon: true,
+        requiredPermission: "subscription.manage",
+        description: "SaaS plan tiers, clinic quotas, and invoice history.",
+      },
+    ],
+  },
+  {
+    id: "preferences",
+    label: "Preferences",
+    items: [
+      {
+        key: "clinic",
+        label: "Clinic Details",
+        href: "/dashboard/clinic",
+        icon: "clinic",
+        requiredPermission: "clinic.view",
+      },
+      {
+        key: "profile",
+        label: "My Profile",
+        href: "/dashboard/profile",
+        icon: "profile",
+        requiredPermission: "staff.self.view",
+      },
+    ],
+  },
+];
+
+export function buildDashboardHref(basePath: string, clinicId: string): string {
+  if (!clinicId) {
+    return basePath;
+  }
+  return `${basePath}?clinic=${encodeURIComponent(clinicId)}`;
+}
+
+export function getAuthorizedNavGroups(role: ClinicRole): DashboardNavGroup[] {
+  const groups: DashboardNavGroup[] = [];
+
+  for (const group of RAW_NAV_GROUPS) {
+    const visibleItems = group.items.filter(
+      (item) =>
+        !item.requiredPermission ||
+        hasClinicPermission(role, item.requiredPermission)
+    );
+
+    if (visibleItems.length > 0) {
+      groups.push({
+        ...group,
+        items: visibleItems,
+      });
+    }
+  }
+
+  return groups;
+}
+
+export function getFutureClinicalModulesForRole(
+  role: ClinicRole
+): DashboardNavItem[] {
+  const groups = getAuthorizedNavGroups(role);
+  const clinical = groups.find((g) => g.id === "clinical-future");
+  return clinical?.items ?? [];
+}
+
+export function getActiveNavKey(pathname: string): string {
+  if (pathname === "/dashboard/staff" || pathname.startsWith("/dashboard/staff/")) {
+    return "staff";
+  }
+  if (
+    pathname === "/dashboard/clinic" ||
+    pathname.startsWith("/dashboard/clinic/")
+  ) {
+    return "clinic";
+  }
+  if (
+    pathname === "/dashboard/profile" ||
+    pathname.startsWith("/dashboard/profile/")
+  ) {
+    return "profile";
+  }
+  return "overview";
+}
+
+export function getDashboardBreadcrumbs(
+  pathname: string,
+  clinicId: string
+): BreadcrumbSegment[] {
+  const workspaceRoot: BreadcrumbSegment = {
+    label: "Workspace",
+    href: buildDashboardHref("/dashboard", clinicId),
+  };
+
+  const activeKey = getActiveNavKey(pathname);
+  switch (activeKey) {
+    case "staff":
+      return [workspaceRoot, { label: "Staff Management" }];
+    case "clinic":
+      return [workspaceRoot, { label: "Preferences" }, { label: "Clinic Details" }];
+    case "profile":
+      return [workspaceRoot, { label: "Preferences" }, { label: "My Profile" }];
+    default:
+      return [workspaceRoot, { label: "Overview" }];
+  }
+}
+
+export function getInitials(name: string | null | undefined, fallback = "DC"): string {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) {
+    return fallback;
+  }
+  const parts = trimmed.split(/\s+/).filter(Boolean);
+  const firstPart = parts[0] ?? "";
+  const lastPart = parts[parts.length - 1] ?? "";
+  if (parts.length <= 1) {
+    return firstPart.slice(0, 2).toUpperCase() || fallback;
+  }
+  return `${firstPart.charAt(0)}${lastPart.charAt(0)}`.toUpperCase() || fallback;
+}

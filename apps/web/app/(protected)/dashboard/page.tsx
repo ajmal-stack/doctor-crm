@@ -1,55 +1,63 @@
 import type { Metadata } from "next";
-import { DashboardPlaceholder } from "@/components/auth/dashboard-placeholder";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { OverviewView } from "@/components/dashboard/overview-view";
 import { requireActiveClinicMembership } from "@/lib/auth/guards";
+import {
+  buildClinicSetupProgress,
+  loadAuthorizedOverviewMetrics,
+  loadUserProfileRecord,
+} from "@/lib/dashboard/data";
 import { isValidUuid } from "@/lib/rbac/invitations";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Dashboard | Doctor CRM",
+  title: "Overview | Doctor CRM",
 };
 
-function getSingleParam(
-  value: string | string[] | undefined
-): string | undefined {
-  return typeof value === "string" ? value : undefined;
+interface DashboardPageProps {
+  searchParams?: Promise<{ clinic?: string | string[] }>;
 }
 
 export default async function DashboardPage({
   searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const params = await searchParams;
-  const clinicParam = getSingleParam(params.clinic);
-  const requestedClinicId = isValidUuid(clinicParam) ? clinicParam : null;
+}: DashboardPageProps) {
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const rawClinicId = Array.isArray(resolvedParams?.clinic)
+    ? resolvedParams.clinic[0]
+    : resolvedParams?.clinic;
+  const requestedClinicId =
+    rawClinicId && isValidUuid(rawClinicId) ? rawClinicId : null;
 
-  const { supabase, user, memberships, clinic, role } =
+  const { supabase, user, memberships, membership, clinic, role } =
     await requireActiveClinicMembership("/dashboard", requestedClinicId);
 
-  const justCreated = getSingleParam(params.created) === "1";
-  const joinedSlug = getSingleParam(params.joined) ?? null;
+  const [profile, metrics] = await Promise.all([
+    loadUserProfileRecord(supabase, user),
+    loadAuthorizedOverviewMetrics(supabase, clinic.id, role),
+  ]);
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  const fallbackName =
-    typeof user.user_metadata?.full_name === "string"
-      ? user.user_metadata.full_name
-      : "";
+  const setupProgress = buildClinicSetupProgress(clinic);
 
   return (
-    <DashboardPlaceholder
-      fullName={profile?.full_name || fallbackName}
-      email={user.email ?? ""}
-      memberships={memberships}
-      selectedClinicId={clinic.id}
+    <DashboardShell
+      clinicId={clinic.id}
+      clinicName={clinic.name}
+      clinicSlug={clinic.slug}
       currentRole={role}
-      justCreated={justCreated}
-      joinedSlug={joinedSlug}
-    />
+      memberships={memberships}
+      userFullName={profile.fullName}
+      userEmail={user.email ?? null}
+      userAvatarUrl={profile.avatarUrl}
+    >
+      <OverviewView
+        profile={profile}
+        clinic={clinic}
+        role={role}
+        membershipStatus={membership.status}
+        metrics={metrics}
+        setupProgress={setupProgress}
+      />
+    </DashboardShell>
   );
 }
