@@ -24,6 +24,18 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function extractRetryAfterFromHint(hint: unknown): number | undefined {
+  if (typeof hint !== "string") {
+    return undefined;
+  }
+  const match = hint.match(/retry after (\d+)\s*seconds?/i);
+  if (!match?.[1]) {
+    return undefined;
+  }
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 /**
  * Unwraps structured JSONB RPC envelopes consistently across both HTTP 2xx (`data`)
  * and HTTP 4xx/429 (`error`, populated by `@supabase/postgrest-js` on `!res.ok`).
@@ -34,6 +46,10 @@ export function parseRpcEnvelope<TData>(
 ): ParsedRpcResult<TData> {
   const errObj = asRecord(error);
   if (errObj) {
+    const retryAfterSeconds =
+      typeof errObj.retry_after_seconds === "number"
+        ? errObj.retry_after_seconds
+        : extractRetryAfterFromHint(errObj.hint);
     return {
       ok: false,
       status: typeof errObj.status === "number" ? errObj.status : undefined,
@@ -41,10 +57,7 @@ export function parseRpcEnvelope<TData>(
       message: typeof errObj.message === "string" ? errObj.message : undefined,
       details: typeof errObj.details === "string" ? errObj.details : undefined,
       hint: typeof errObj.hint === "string" ? errObj.hint : undefined,
-      retryAfterSeconds:
-        typeof errObj.retry_after_seconds === "number"
-          ? errObj.retry_after_seconds
-          : undefined,
+      retryAfterSeconds,
     };
   }
 

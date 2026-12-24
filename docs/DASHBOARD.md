@@ -11,6 +11,8 @@ Authenticated clinic workspace routes live under `apps/web/app/(protected)/dashb
 | Route | View Component | Required Permission | Purpose |
 | :--- | :--- | :--- | :--- |
 | `/dashboard` | `OverviewView` | Active clinic membership (`clinic.view`) | Role-aware clinic status summary, authorized counts, setup readiness, quick actions, and roadmap preview. |
+| `/dashboard/doctors` | `DoctorsDirectoryView` + detail/new/edit views | `doctors.view` *(sub-routes role-gated)* | Clinic practitioner directory, self-service profile creation, owner clinic-fee configuration, and practitioner lifecycle (`Phase 3.1`). |
+| `/dashboard/patients` | `PatientsDirectoryView` + detail/new/edit views | `patients.view` *(practitioner assoc. req. for doctors)* | Keyset-paginated patient directory, walk-in registration with duplicate detection, PII-masked doctor view, and archive/restore lifecycle (`Phase 3.2`, [`docs/PATIENTS.md`](./PATIENTS.md)). |
 | `/dashboard/staff` | `StaffManagementView` / `AccessDeniedState` | `staff.view` | Staff directory (Owner + Manager) and invite/role/status administration (Owner only), embedded cleanly inside `DashboardShell`. |
 | `/dashboard/clinic` | `ClinicDetailsView` | `clinic.view` | Strictly read-only workspace identity, address, and operational preference baseline. |
 | `/dashboard/profile` | `MyProfileView` | `staff.self.view` | Verified account email summary, active clinic memberships list, and constrained profile editor (`full_name`, `phone`, `avatar_url`). |
@@ -80,10 +82,10 @@ Centralized navigation helpers reside in `apps/web/lib/dashboard/navigation.ts` 
 1. **Workspace**
    - `Overview` (`/dashboard`, requires `clinic.view`) — all active clinic roles
    - `Doctors` (`/dashboard/doctors`, requires `doctors.view`) — active clinic roles *(Phase 3.1; `/new`, `/[doctorId]`, `/[doctorId]/edit`)*
+   - `Patients` (`/dashboard/patients`, requires `patients.view`) — active `owner`, `manager`, `receptionist`, and active practitioner `doctor` members *(Phase 3.2; `/new`, `/[patientId]`, `/[patientId]/edit`)*
    - `Staff Management` (`/dashboard/staff`, requires `staff.view`) — `owner`, `manager` only
 2. **Clinical Modules — Future** *(non-interactive `Coming Soon` items with `aria-disabled="true"`)*
    - `Appointments` (`appointments.view`)
-   - `Patients` (`patients.view`)
    - `Schedules` (`schedules.manage`)
    - `Live Queue` (`queues.manage`)
 3. **Management — Future** *(non-interactive `Coming Soon` items filtered by role)*
@@ -121,10 +123,11 @@ Navigation visibility is strictly a UI presentation layer; enforcement remains s
 
 ## 6. Architecture Review: Independent Route Shell Mounting
 
-`DashboardShell` is mounted independently by each dynamic dashboard page component (`/dashboard`, `/dashboard/staff`, `/dashboard/clinic`, and `/dashboard/profile`) rather than via a single shared `apps/web/app/(protected)/dashboard/layout.tsx`.
+`DashboardShell` is mounted independently by each dynamic dashboard page route (`/dashboard`, `/dashboard/doctors`, `/dashboard/doctors/new`, `/dashboard/doctors/[doctorId]`, `/dashboard/doctors/[doctorId]/edit`, `/dashboard/patients`, `/dashboard/patients/new`, `/dashboard/patients/[patientId]`, `/dashboard/patients/[patientId]/edit`, `/dashboard/staff`, `/dashboard/clinic`, and `/dashboard/profile`) rather than via a single shared `apps/web/app/(protected)/dashboard/layout.tsx`.
 
 - **Reason:** In Next.js App Router, layouts do not receive URL `searchParams` (`?clinic=<uuid>`). Because `ClinicSwitcher`, header clinic context, active clinic permissions, and role-filtered sidebar items depend directly on the requested clinic resolved per request by `requireActiveClinicMembership()` or `authorizeClinicPermission()`, rendering `DashboardShell` from each page ensures server-validated multi-clinic state stays synchronized.
-- **Impact on Sidebar State:** Local client UI state (`collapsed`) inside `DashboardShell` resets to expanded (`false`) when navigating across distinct route files (`/dashboard` -> `/dashboard/staff` -> `/dashboard/clinic` -> `/dashboard/profile`). The mobile `Drawer` starts closed on route transitions.
+- **Impact on Sidebar State:** Local client UI state (`collapsed`) inside `DashboardShell` resets to expanded (`false`) when navigating across distinct route files (`/dashboard` -> `/dashboard/doctors` -> `/dashboard/patients` -> `/dashboard/staff` -> `/dashboard/clinic` -> `/dashboard/profile`). The mobile `Drawer` starts closed on route transitions.
+- **Clinic-Switch State Reset & Delayed Search Cancellation:** Directory and intake views under `/dashboard/patients` reset client state on clinic transitions via React `key={clinic.id}` / `key={`${clinicId}:${patient.id}:${patient.version}`}` and discard stale async search/duplicate responses whose request sequence or active clinic ref no longer matches (`searchRequestSeqRef`, `duplicateSeqRef`, `activeClinicIdRef`), while keeping search terms out of browser URLs and browser storage.
 - **Impact on Clinic Context & Authorization:** Every route transition independently validates session authentication, clinic status, membership status, and `?clinic=<uuid>` selection on the server before rendering the shell, preventing stale tenant context or cached privileged links if a role changes or a membership is suspended.
 - **Impact on Navigation Performance:** Each route navigation executes server-side auth/membership/profile checks (`export const dynamic = "force-dynamic"` and `Cache-Control: no-store`), trading cross-route client layout persistence for strict real-time security revocation and tenant consistency. Route-level suspense feedback (`loading.tsx`) renders cleanly during server transitions.
 

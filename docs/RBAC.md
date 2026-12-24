@@ -1,8 +1,8 @@
-# Doctor CRM Role-Based Access Control & Staff Management (Phase 2.4)
+# Doctor CRM Role-Based Access Control, Staff, Doctors & Patients Permissions
 
 ## Overview
 
-Phase 2.4 introduces deny-by-default Role-Based Access Control (RBAC), server-side authorization helpers, a privacy-preserving clinic staff directory, SHA-256 invitation management without unverified SMTP dependency, and atomic membership lifecycle administration anchored in PostgreSQL RLS and `SECURITY DEFINER` database RPCs.
+Phase 2.4 introduced deny-by-default Role-Based Access Control (RBAC), server-side authorization helpers, a privacy-preserving clinic staff directory, SHA-256 invitation management, and atomic membership lifecycle administration anchored in PostgreSQL RLS and `SECURITY DEFINER` database RPCs. Phases 3.1 and 3.2 extended this permission matrix to cover practitioner profile management (`doctors.*`, `doctor_profile.*`) and clinic-scoped patient demographics (`patients.*`).
 
 ---
 
@@ -47,15 +47,19 @@ Defined in [`apps/web/lib/rbac/permissions.ts`](../apps/web/lib/rbac/permissions
 | `subscription.manage` *(future)* | ✅ | ❌ | ❌ | ❌ | ❌ |
 | `appointments.view` *(future)* | ✅ | ✅ | ✅ | ✅ | ❌ |
 | `appointments.manage` *(future)* | ✅ | ✅ | ❌ | ✅ | ❌ |
-| `patients.view` *(future)* | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `patients.register` *(future)* | ✅ | ✅ | ❌ | ✅ | ❌ |
+| `patients.view` *(Phase 3.2 active)* | ✅ | ✅ | ✅ *(active assoc req.)* | ✅ | ❌ |
+| `patients.contact.view` *(Phase 3.2)* | ✅ | ✅ | ❌ *(masked `NULL`)* | ✅ | ❌ |
+| `patients.register` *(Phase 3.2)* | ✅ | ✅ | ❌ | ✅ | ❌ |
+| `patients.edit` *(Phase 3.2 active only)* | ✅ | ✅ | ❌ | ✅ | ❌ |
+| `patients.archive` / `patients.restore` *(Phase 3.2)* | ✅ | ✅ | ❌ | ❌ | ❌ |
+| `patients.history.view` *(Phase 3.2 archived)* | ✅ | ✅ | ❌ | ❌ | ❌ |
 | `clinical_records.access` *(future)* | ❌ *(requires clinical profile)* | ❌ | ✅ | ❌ | ❌ |
 | `schedules.manage` *(future)* | ✅ | ✅ | ✅ | ✅ | ❌ |
 | `queues.manage` *(future)* | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-> **Deny-by-Default Rule:** Any role absent from a permission's explicit allow-set evaluates to `false`. Missing/suspended/inactive memberships and non-active clinics resolve cleanly to denied/restricted access.
+> **Deny-by-Default Rule:** Any role absent from a permission's explicit allow-set evaluates to `false`. Missing/suspended/inactive memberships and non-active clinics resolve cleanly to denied/restricted access. For `patients.*` (Phase 3.2), `doctor` role reads also enforce active `clinic_doctors` eligibility and mask contact/address/guardian fields via PostgreSQL RPCs (see [`docs/PATIENTS.md`](./PATIENTS.md)).
 
-> **Future Module Boundary Contract (Placeholders Only):** `appointments.view`, `appointments.manage`, `patients.view`, `patients.register`, `clinical_records.access`, `schedules.manage`, `queues.manage`, and `subscription.manage` exist **only as TypeScript permission constants** in `apps/web/lib/rbac/permissions.ts` (`0` database tables, `0` RLS policies, `0` routes, and `0` Server Actions reference them today). When clinical modules are introduced, permission checks alone are **insufficient**; every clinical table and RPC must additionally enforce **resource-level PostgreSQL RLS** including tenant (`clinic_id`) isolation, assigned-doctor / encounter relationship checks for `clinical_records.access`, strict exclusion of `receptionist`, `manager`, and `platform_admin` roles from unrestricted clinical charts, and minimum-necessary column projections for patient lookup.
+> **Future Module Boundary Contract (Placeholders Only):** `appointments.view`, `appointments.manage`, `clinical_records.access`, `schedules.manage`, `queues.manage`, and `subscription.manage` exist **only as TypeScript permission constants** in `apps/web/lib/rbac/permissions.ts` (`0` database tables, `0` RLS policies, `0` routes, and `0` Server Actions reference them today). When clinical modules are introduced, permission checks alone are **insufficient**; every clinical table and RPC must additionally enforce **resource-level PostgreSQL RLS** including tenant (`clinic_id`) isolation, assigned-doctor / encounter relationship checks for `clinical_records.access`, strict exclusion of `receptionist`, `manager`, and `platform_admin` roles from unrestricted clinical charts, and minimum-necessary column projections for patient lookup.
 
 ---
 
@@ -93,20 +97,20 @@ Enforced in migrations `20261222150357_phase_2_4_rbac_and_staff_management.sql` 
    - `clinics_update_owner_only` and `clinic_settings_update_owner_only` restrict clinic and settings modifications to active clinic `owner`s (removing manager and platform-admin update allowances).
    - `audit_logs_select_clinic_owner_or_admin` restricts audit log reads strictly to clinic `owner`s and `platform_admins` (`clinics` scope).
 
-3. **Private `SECURITY DEFINER` Implementations + Thin Public `SECURITY INVOKER` Wrappers**
-   - Exposed `public.*` RPCs (`get_clinic_staff_directory`, `create_clinic_invitation`, `revoke_clinic_invitation`, `regenerate_clinic_invitation`, `inspect_clinic_invitation`, `accept_clinic_invitation`, `update_clinic_member_role`, `update_clinic_member_status`) are thin `SECURITY INVOKER` SQL wrappers with `SET search_path = ''` that select directly from their matching `private.<name>(...)` `SECURITY DEFINER` core.
-   - Because `public.*` runs as `SECURITY INVOKER` under the caller's PostgreSQL role, **`authenticated` holds `USAGE ON SCHEMA private` and `EXECUTE` on those `private.*` RPC cores and RLS predicates**, while direct HTTP access to `private.*` is blocked at the Supabase Data API boundary (`406 PGRST106: Invalid schema: private` / `404 PGRST202`), and each `private.*` core independently enforces `SET search_path = ''`, `(select auth.uid())`, email confirmation, and active clinic/owner checks.
-   - Trigger functions and internal quota/hash helpers (`guard_clinic_owner_*`, `handle_*`, `max_clinics_per_user`, `owned_clinic_count`, `compute_clinic_onboarding_hash`) revoke `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`.
+3. **Private `SECURITY DEFINER` Implementations + Thin Public `SECURITY INVOKER` Wrappers (`26` RPCs Total)**
+   - All exposed `public.*` RPCs (`check_clinic_slug_available`, `create_clinic_with_owner`, `get_clinic_staff_directory`, `create_clinic_invitation`, `revoke_clinic_invitation`, `regenerate_clinic_invitation`, `inspect_clinic_invitation`, `accept_clinic_invitation`, `update_clinic_member_role`, `update_clinic_member_status`, `get_user_profile_integrity_summary`, `get_own_doctor_profile`, `get_associable_clinic_doctors`, `get_clinic_doctors`, `get_clinic_doctor_details`, `create_doctor_profile`, `update_doctor_profile`, `associate_doctor_with_clinic`, `update_clinic_doctor_settings`, `update_clinic_doctor_status`, `get_clinic_patients`, `get_clinic_patient_details`, `check_patient_duplicates`, `create_patient`, `update_patient`, `update_patient_status`) are thin `SECURITY INVOKER` SQL wrappers with `SET search_path = ''` delegating directly to locked `private.<name>(...)` `SECURITY DEFINER` implementations.
+   - Because `public.*` wrappers execute as `SECURITY INVOKER` under the caller's PostgreSQL role, **`authenticated` holds `USAGE ON SCHEMA private` and `EXECUTE` on those `private.*` RPC cores and RLS predicates**, while direct HTTP access to `private.*` is blocked at the Supabase Data API boundary (`406 PGRST106: Invalid schema: private` / `404 PGRST202`), and each `private.*` core independently enforces `SET search_path = ''`, `(select auth.uid())`, email confirmation, active clinic/member checks, and PostgreSQL rate limits (`private.consume_rate_limit`).
+   - Internal helpers and trigger functions (`consume_rate_limit`, `cleanup_expired_rate_limits`, `next_patient_code`, `compute_*_hash`, `guard_*`, `handle_*`, `max_clinics_per_user`, `owned_clinic_count`, `sync_clinic_doctor_on_member_change`, `prevent_audit_log_mutation`) revoke `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`. Since Phase 2.5 (`20261222171527`), `public.set_updated_at()` also revokes `EXECUTE` from `PUBLIC` and `anon`, retaining `EXECUTE` only for `authenticated` and `service_role`.
 
    | Function Category | `PUBLIC` | `anon` | `authenticated` | `service_role` | Security Mode |
    | :--- | :---: | :---: | :---: | :---: | :--- |
    | `schema private` (`USAGE`) | ❌ | ❌ | ✅ *(wrapper delegation only)* | ✅ | Unexposed to Data API |
-   | `public.*` Phase 2.3/2.4 RPC wrappers (`10` fns) | ❌ | ❌ | ✅ | ✅ | `SECURITY INVOKER` (`search_path=""`) |
-   | `private.*` RPC cores (`create/revoke/regenerate/inspect/accept`, `get_clinic_staff_directory`, `update_clinic_member_*`, `provision_clinic_with_owner`, `is_clinic_slug_available`, `can_create_clinic`) | ❌ | ❌ | ✅ *(via wrapper)* | ✅ | `SECURITY DEFINER` (`search_path=""`) |
-   | `private.*` RLS predicates (`is_clinic_member`, `has_clinic_role`, `shares_active_clinic`, `is_platform_admin`) | ❌ | ❌ | ✅ | ❌ | `SECURITY DEFINER` (`search_path=""`) |
-   | `private.*` quota/hash helpers (`max_clinics_per_user`, `owned_clinic_count`, `compute_clinic_onboarding_hash`) | ❌ | ❌ | ❌ | ✅ | Trigger/internal only |
-   | `private.*` triggers (`guard_clinic_owner_locks`, `guard_clinic_owner_invariants`, `handle_before_clinic_insert`, `handle_new_clinic`, `handle_new_user`) | ❌ | ❌ | ❌ | ❌ | Trigger execution only |
-   | `public.set_updated_at()` | ✅ | ✅ | ✅ | ✅ | Trigger (`search_path=""`) |
+   | `public.*` RPC wrappers (`26` total: Onboarding `2`, RBAC/Staff `8`, Integrity `1`, Doctors `9`, Patients `6`) | ❌ | ❌ | ✅ | ✅ | `SECURITY INVOKER` (`search_path=""`) |
+   | `private.*` RPC cores (`26` matching implementations) | ❌ | ❌ | ✅ *(via wrapper)* | ✅ | `SECURITY DEFINER` (`search_path=""`) |
+   | `private.*` RLS / eligibility predicates (`is_clinic_member`, `has_clinic_role`, `shares_active_clinic`, `is_platform_admin`, `can_create_clinic`, `can_view_doctor_profile`, `has_eligible_doctor_membership`, `is_active_clinic_practitioner`) | ❌ | ❌ | ✅ | ❌ / ✅ | `SECURITY DEFINER` (`search_path=""`) |
+   | `private.*` rate-limit / counter / hash / diagnostic internals (`consume_rate_limit`, `cleanup_expired_rate_limits`, `next_patient_code`, `compute_*_hash`, `max_clinics_per_user`, `owned_clinic_count`, `rpc_error_response`, `rpc_success_response`) | ❌ | ❌ | ❌ | ✅ / internal | Restricted (`postgres` / `service_role`) |
+   | `private.*` triggers (`guard_*`, `handle_*`, `sync_clinic_doctor_on_member_change`, `prevent_audit_log_mutation`) | ❌ | ❌ | ❌ | ❌ | Trigger execution only |
+   | `public.set_updated_at()` | ❌ | ❌ | ✅ | ✅ | Trigger (`SECURITY INVOKER`, `search_path=""`) |
 
 ---
 

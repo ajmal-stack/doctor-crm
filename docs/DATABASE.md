@@ -1,10 +1,10 @@
-# Doctor CRM Database Architecture (Phase 2.1)
+# Doctor CRM Database Architecture
 
 ## Overview
 
-Doctor CRM uses **Supabase PostgreSQL (PostgreSQL 17)** with **Row Level Security (RLS)** to isolate tenant data across clinics while keeping authentication identity cleanly separated from clinic-scoped roles and platform-level administration.
+Doctor CRM uses **Supabase PostgreSQL (PostgreSQL 17)** with **Row Level Security (RLS)** to isolate tenant data across clinics while keeping authentication identity cleanly separated from clinic-scoped roles, clinical practitioner profiles, clinic-scoped patients, and platform-level administration.
 
-Although initial onboarding targets single-doctor clinics, every tenant resource is anchored to `public.clinics` and `public.clinic_members` so a single clinic can expand to multiple doctors, staff members, and specialties, and a single user profile can belong to multiple clinics with distinct roles.
+Although initial onboarding targets single-doctor clinics, every tenant resource is anchored to `public.clinics`, `public.clinic_members`, and composite `(clinic_id, id)` tenant keys so a single clinic can expand cleanly to multiple doctors, staff members, appointments, and encounters without schema redesign.
 
 ---
 
@@ -16,9 +16,12 @@ Although initial onboarding targets single-doctor clinics, every tenant resource
    - `public.clinic_members` assigns per-clinic roles (`owner`, `manager`, `doctor`, `receptionist`) for each `(clinic_id, user_id)` pair.
    - `public.platform_admins` identifies SaaS platform administrators outside clinic memberships.
 
-2. **Practicing Clinic Owner Extensibility**
-   - A clinic `owner` only needs one row in `clinic_members` (`role = 'owner'`) per clinic, enforced by `UNIQUE (clinic_id, user_id)`.
-   - In subsequent phases, a dedicated `doctors` profile table will reference `clinic_members(id)` (or `(clinic_id, user_id)`), allowing an `owner` (or `manager`) to also maintain a practicing doctor profile without duplicating `clinic_members` rows or overloading `clinic_members.role`.
+2. **Practicing Clinic Owner Extensibility (`doctor_profiles` & `clinic_doctors`)**
+   - A clinic `owner` only needs one row in `clinic_members` (`role = 'owner'`) per clinic, enforced by `UNIQUE (clinic_id, user_id)` and composite `UNIQUE (clinic_id, user_id, id)`.
+   - Phase 3.1 (`20261224114007`) added self-service `public.doctor_profiles` and clinic-specific `public.clinic_doctors` joined by composite foreign keys to `(clinic_members.clinic_id, user_id, id)`, allowing practicing `owner` and `doctor` members to practice independently across clinics without duplicating membership rows.
+
+3. **Private Infrastructure Isolation (`private` Schema)**
+   - Internal security helpers, rate-limiting counters (`private.rate_limits`), and per-clinic patient identifier counters (`private.clinic_patient_counters`) live inside the non-exposed `private` schema with RLS enabled and explicit deny protections for `anon` and `authenticated`.
 
 3. **Atomic Clinic Provisioning**
    - Direct `INSERT` privileges on `public.clinics` are revoked from `authenticated` and `anon`. Clinics are provisioned exclusively through `public.create_clinic_with_owner(...)` (`SECURITY INVOKER`, `set search_path = ''`) delegating to `private.provision_clinic_with_owner(...)` (`SECURITY DEFINER` in the unexposed `private` schema, strict `auth.uid()` verification, restricted to `authenticated` and `service_role`).
@@ -50,6 +53,9 @@ erDiagram
   CLINICS ||--o{ CLINIC_DOCTORS : "1:N (clinic_id)"
   DOCTOR_PROFILES ||--o{ CLINIC_DOCTORS : "1:N (doctor_profile_id, user_id)"
   CLINIC_MEMBERS ||--o| CLINIC_DOCTORS : "1:0..1 (clinic_id, user_id, clinic_member_id)"
+  CLINICS ||--o| PRIVATE_CLINIC_PATIENT_COUNTERS : "1:0..1 (clinic_id)"
+  CLINICS ||--o{ PATIENTS : "1:N (clinic_id)"
+  PROFILES ||--o{ PATIENTS : "created (RESTRICT), updated/archived (SET NULL)"
 
   PROFILES {
     uuid id PK
@@ -129,6 +135,76 @@ erDiagram
     jsonb metadata
     timestamptz created_at
   }
+
+  DOCTOR_PROFILES {
+    uuid id PK
+    uuid user_id UK
+    text professional_name
+    text specialization
+    text qualifications
+    text registration_number
+    text registration_council
+    integer years_of_experience
+    text bio
+    timestamptz created_at
+    timestamptz updated_at
+  }
+
+  CLINIC_DOCTORS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid doctor_profile_id FK
+    uuid clinic_member_id UK
+    uuid user_id FK
+    numeric consultation_fee
+    integer appointment_duration
+    boolean online_booking_enabled
+    clinic_doctor_status status
+    timestamptz created_at
+    timestamptz updated_at
+  }
+
+  PATIENTS {
+    uuid id PK
+    uuid clinic_id FK
+    text patient_code
+    text full_name
+    date date_of_birth
+    smallint approximate_birth_year
+    patient_gender gender
+    text phone
+    text email
+    text address
+    text emergency_contact_name
+    text emergency_contact_phone
+    patient_contact_relation emergency_contact_relation
+    patient_status status
+    integer version
+    uuid registration_idempotency_key
+    text registration_request_hash
+    uuid created_by FK
+    uuid updated_by FK
+    uuid archived_by FK
+    timestamptz archived_at
+    timestamptz created_at
+    timestamptz updated_at
+  }
+
+  PRIVATE_CLINIC_PATIENT_COUNTERS {
+    uuid clinic_id PK
+    bigint last_value
+    timestamptz updated_at
+  }
+
+  PRIVATE_RATE_LIMITS {
+    text bucket PK
+    text subject PK
+    timestamptz window_start PK
+    integer attempts
+    timestamptz expires_at
+    timestamptz created_at
+    timestamptz updated_at
+  }
 ```
 
 ---
@@ -142,6 +218,9 @@ erDiagram
 | `public.clinic_member_status` | `active`, `inactive`, `suspended` | `clinic_members.status` |
 | `public.clinic_doctor_status` | `active`, `inactive`, `suspended` | `clinic_doctors.status` |
 | `public.invitation_status` | `pending`, `accepted`, `revoked`, `expired` | `clinic_invitations.status` |
+| `public.patient_status` | `active`, `archived` | `patients.status` |
+| `public.patient_gender` | `male`, `female`, `other`, `prefer_not_to_say` | `patients.gender` |
+| `public.patient_contact_relation` | `parent`, `spouse`, `child`, `sibling`, `guardian`, `other` | `patients.emergency_contact_relation` |
 
 ---
 
@@ -238,7 +317,7 @@ Per-clinic configuration (`1:1` with `clinics`).
 > **Temporary MVP Constraints Note:** `clinic_settings_mvp_timezone_check`, `clinic_settings_mvp_currency_check`, `clinic_settings_mvp_appointment_duration_check`, and `clinic_settings_mvp_online_booking_check` intentionally lock single-clinic Indian MVP defaults at the database level. Future multi-region or online-booking phases can drop and widen these named constraints independently via incremental migrations without altering historical rows.
 
 ### 7. `public.audit_logs`
-Append-only audit log supporting both clinic-scoped (`clinic_id IS NOT NULL`) and platform-level (`clinic_id IS NULL`) events.
+Append-only audit log supporting both clinic-scoped (`clinic_id IS NOT NULL`) and platform-level (`clinic_id IS NULL`) events. `metadata` is size-capped at `16384` bytes, and `prevent_audit_log_mutation()` blocks `anon`/`authenticated`/`authenticator` mutations.
 
 | Column | Type | Nullable | Default | Constraints / Notes |
 | :--- | :--- | :--- | :--- | :--- |
@@ -248,8 +327,93 @@ Append-only audit log supporting both clinic-scoped (`clinic_id IS NOT NULL`) an
 | `action` | `text` | `NO` | — | `CHECK (char_length(trim(action)) > 0)` |
 | `entity_type` | `text` | `NO` | — | `CHECK (char_length(trim(entity_type)) > 0)` |
 | `entity_id` | `text` | `YES` | `NULL` | Target entity identifier |
-| `metadata` | `jsonb` | `NO` | `'{}'::jsonb` | `CHECK (jsonb_typeof(metadata) = 'object')` |
+| `metadata` | `jsonb` | `NO` | `'{}'::jsonb` | `CHECK (jsonb_typeof(metadata) = 'object')` & size cap (`<= 16384` bytes) |
 | `created_at` | `timestamptz` | `NO` | `now()` | Event timestamp |
+
+### 8. `public.doctor_profiles`
+Self-owned practitioner professional identity (`1:0..1` with `public.profiles`). Direct table mutations are revoked; managed solely via `create_doctor_profile` and `update_doctor_profile` RPCs. See [`docs/DOCTORS.md`](./DOCTORS.md).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | `uuid` | `NO` | `gen_random_uuid()` | PK, `UNIQUE (id, user_id)` for tenant FK anchoring |
+| `user_id` | `uuid` | `NO` | — | `UNIQUE`, FK → `public.profiles(id) ON DELETE RESTRICT` |
+| `professional_name` | `text` | `NO` | — | `2..120` trimmed chars, single-line |
+| `specialization` | `text` | `NO` | — | `2..120` trimmed chars, single-line |
+| `qualifications` | `text` | `NO` | — | `2..240` trimmed chars, single-line |
+| `registration_number` | `text` | `YES` | `NULL` | Self-reported uppercase (`3..64`, paired with council) |
+| `registration_council` | `text` | `YES` | `NULL` | Self-reported council name (`2..120`, paired with number) |
+| `years_of_experience` | `integer` | `YES` | `NULL` | `0..80` |
+| `bio` | `text` | `YES` | `NULL` | `1..1500` chars |
+| `created_at` | `timestamptz` | `NO` | `now()` | Creation timestamp |
+| `updated_at` | `timestamptz` | `NO` | `now()` | Maintained by `set_doctor_profiles_updated_at` |
+
+### 9. `public.clinic_doctors`
+Tenant-scoped association linking a clinic, `clinic_members`, and `doctor_profiles` with clinic-specific fees and slot duration (`appointment_duration IN (10, 15, 20, 30)`, `online_booking_enabled = false`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | `uuid` | `NO` | `gen_random_uuid()` | PK, `UNIQUE (clinic_id, id)` for future clinical FKs |
+| `clinic_id` | `uuid` | `NO` | — | FK → `public.clinics(id) ON DELETE RESTRICT` |
+| `doctor_profile_id` | `uuid` | `NO` | — | Composite FK `(doctor_profile_id, user_id)` → `doctor_profiles(id, user_id) ON DELETE RESTRICT` |
+| `clinic_member_id` | `uuid` | `NO` | — | Composite FK `(clinic_id, user_id, clinic_member_id)` → `clinic_members(clinic_id, user_id, id) ON DELETE RESTRICT` |
+| `user_id` | `uuid` | `NO` | — | Denormalized anchor for composite FKs (`clinic_doctors_user_id_idx`) |
+| `consultation_fee` | `numeric(10,2)` | `NO` | `0.00` | Finite 2-decimal `0.00..1000000.00` |
+| `appointment_duration` | `integer` | `NO` | `15` | MVP `IN (10, 15, 20, 30)` |
+| `online_booking_enabled` | `boolean` | `NO` | `false` | MVP locked `false` |
+| `status` | `public.clinic_doctor_status` | `NO` | `'active'` | Lifecycle synchronized with `clinic_members` via `sync_clinic_doctor_on_member_change` |
+| `created_at` | `timestamptz` | `NO` | `now()` | Creation timestamp |
+| `updated_at` | `timestamptz` | `NO` | `now()` | Maintained by `set_clinic_doctors_updated_at` |
+
+### 10. `public.patients`
+Strictly clinic-scoped patient demographics (`RPC-only` access: all direct table privileges revoked from `PUBLIC`, `anon`, and `authenticated` while `patients_select_authorized` RLS remains active). See [`docs/PATIENTS.md`](./PATIENTS.md).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | `uuid` | `NO` | `gen_random_uuid()` | PK, `UNIQUE (clinic_id, id)` for future clinical tenant FKs |
+| `clinic_id` | `uuid` | `NO` | — | Immutable tenant FK → `public.clinics(id) ON DELETE RESTRICT` |
+| `patient_code` | `text` | `NO` | — | Immutable `^PAT-[0-9]{6,10}$`, `UNIQUE (clinic_id, patient_code)` |
+| `full_name` | `text` | `NO` | — | `1..120` trimmed chars, single-line |
+| `date_of_birth` | `date` | `YES` | `NULL` | `1900-01-01..(current_date + 1)`, XOR with `approximate_birth_year` |
+| `approximate_birth_year` | `smallint` | `YES` | `NULL` | `1900..(current clinic year)`, XOR with `date_of_birth` |
+| `gender` | `public.patient_gender` | `YES` | `NULL` | Optional demographic enum |
+| `phone` | `text` | `YES` | `NULL` | Non-unique Indian mobile `^\+91[1-9][0-9]{9}$` |
+| `email` | `text` | `YES` | `NULL` | Non-unique normalized lowercase `<= 254` |
+| `address` | `text` | `YES` | `NULL` | Trimmed address `1..300` |
+| `emergency_contact_name` | `text` | `YES` | `NULL` | `1..120` trimmed chars |
+| `emergency_contact_phone` | `text` | `YES` | `NULL` | Indian mobile `^\+91[1-9][0-9]{9}$` |
+| `emergency_contact_relation` | `public.patient_contact_relation` | `YES` | `NULL` | Requires `emergency_contact_name` or `phone` when set |
+| `status` | `public.patient_status` | `NO` | `'active'` | `'active'` or `'archived'` (`archived_at` consistency check) |
+| `version` | `integer` | `NO` | `1` | Optimistic concurrency token (`>= 1`) |
+| `registration_idempotency_key` | `uuid` | `YES` | `NULL` | Paired with hash; partial `UNIQUE (clinic_id, registration_idempotency_key)` |
+| `registration_request_hash` | `text` | `YES` | `NULL` | Canonical Postgres SHA-256 hex digest |
+| `created_by` | `uuid` | `NO` | — | Immutable FK → `public.profiles(id) ON DELETE RESTRICT` |
+| `updated_by` | `uuid` | `YES` | `NULL` | FK → `public.profiles(id) ON DELETE SET NULL` |
+| `archived_by` | `uuid` | `YES` | `NULL` | FK → `public.profiles(id) ON DELETE SET NULL` |
+| `archived_at` | `timestamptz` | `YES` | `NULL` | Set when `status = 'archived'` |
+| `created_at` | `timestamptz` | `NO` | `now()` | Immutable creation timestamp |
+| `updated_at` | `timestamptz` | `NO` | `now()` | Maintained by `set_patients_updated_at` |
+
+### 11. `private.clinic_patient_counters` (Private Infrastructure Table)
+Internal per-clinic sequence table allocation backing `private.next_patient_code(uuid)`. RLS is enabled with `clinic_patient_counters_deny_all`; `PUBLIC`, `anon`, and `authenticated` have zero grants.
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `clinic_id` | `uuid` | `NO` | — | PK, FK → `public.clinics(id) ON DELETE CASCADE` |
+| `last_value` | `bigint` | `NO` | `0` | Monotonic counter `0..9999999999` (`54000` exhaustion guard) |
+| `updated_at` | `timestamptz` | `NO` | `now()` | Last allocation time |
+
+### 12. `private.rate_limits` (Private Infrastructure Table)
+Internal fixed-window RPC throttling table backing `private.consume_rate_limit(text, text)` and `private.cleanup_expired_rate_limits(interval, integer)`. RLS is enabled with restrictive policy `rate_limits_deny_anon_authenticated` (`anon`, `authenticated`); `PUBLIC`, `anon`, and `authenticated` hold zero grants (`postgres`/`service_role` only).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `bucket` | `text` | `NO` | — | PK part 1 (allowlisted RPC bucket identifier) |
+| `subject` | `text` | `NO` | — | PK part 2 (`auth.uid()` or `<clinic_id>:<auth.uid()>`) |
+| `window_start` | `timestamptz` | `NO` | — | PK part 3 (tumbling epoch window boundary) |
+| `attempts` | `integer` | `NO` | `1` | Capped attempt counter inside window |
+| `expires_at` | `timestamptz` | `NO` | — | Indexed expiry (`rate_limits_expires_at_idx`) for bounded cleanup |
+| `created_at` | `timestamptz` | `NO` | `now()` | Window creation timestamp |
+| `updated_at` | `timestamptz` | `NO` | `now()` | Latest attempt timestamp |
 
 ---
 
@@ -283,22 +447,53 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 | `audit_logs` | `audit_logs_actor_id_idx` | `(actor_id)` | FK index |
 | `audit_logs` | `audit_logs_entity_idx` | `(entity_type, entity_id)` | Entity history filtering |
 | `audit_logs` | `audit_logs_metadata_gin_idx` | `GIN (metadata jsonb_path_ops)` | JSONB containment filtering (`@>`) |
+| `clinic_members` | `clinic_members_clinic_id_id_key` | `UNIQUE (clinic_id, id)` | Tenant-safe composite foreign key target |
+| `clinic_members` | `clinic_members_clinic_user_id_key` | `UNIQUE (clinic_id, user_id, id)` | Practitioner-to-member composite foreign key target |
+| `doctor_profiles` | `doctor_profiles_pkey` | `UNIQUE (id)` | PK |
+| `doctor_profiles` | `doctor_profiles_user_id_key` | `UNIQUE (user_id)` | Enforces 1 professional profile per account |
+| `doctor_profiles` | `doctor_profiles_id_user_id_key` | `UNIQUE (id, user_id)` | Composite FK anchor for `clinic_doctors` |
+| `doctor_profiles` | `doctor_profiles_reg_lookup_idx` | `(lower(registration_council), registration_number) WHERE ...` | Non-unique credential lookup index |
+| `clinic_doctors` | `clinic_doctors_pkey` | `UNIQUE (id)` | PK |
+| `clinic_doctors` | `clinic_doctors_clinic_doctor_key` | `UNIQUE (clinic_id, doctor_profile_id)` | Prevents duplicate doctor associations per clinic |
+| `clinic_doctors` | `clinic_doctors_clinic_member_key` | `UNIQUE (clinic_id, clinic_member_id)` | Enforces 1 doctor association per clinic membership |
+| `clinic_doctors` | `clinic_doctors_clinic_id_id_key` | `UNIQUE (clinic_id, id)` | Composite tenant key for future clinical tables |
+| `clinic_doctors` | `clinic_doctors_clinic_status_idx` | `(clinic_id, status)` | Active clinic doctor directory lookups |
+| `clinic_doctors` | `clinic_doctors_user_id_idx` | `(user_id)` | Practitioner lookup by user ID |
+| `clinic_doctors` | `clinic_doctors_doctor_user_idx` | `(doctor_profile_id, user_id)` | Composite FK covering index (`clinic_doctors_doctor_user_fkey`) |
+| `clinic_doctors` | `clinic_doctors_member_composite_idx` | `(clinic_id, user_id, clinic_member_id)` | Composite FK covering index (`clinic_doctors_member_composite_fkey`) |
+| `patients` | `patients_pkey` | `UNIQUE (id)` | PK |
+| `patients` | `patients_clinic_code_key` | `UNIQUE (clinic_id, patient_code)` | Unique immutable `PAT-XXXXXX` code per clinic |
+| `patients` | `patients_clinic_id_id_key` | `UNIQUE (clinic_id, id)` | Composite tenant key for future clinical tables |
+| `patients` | `patients_clinic_idempotency_key_idx` | `UNIQUE (clinic_id, registration_idempotency_key) WHERE NOT NULL` | Replay-safe patient registration idempotency |
+| `patients` | `patients_clinic_status_created_idx` | `(clinic_id, status, created_at DESC, id DESC)` | Keyset-paginated clinic directory ordering |
+| `patients` | `patients_clinic_lower_name_idx` | `(clinic_id, lower(full_name) text_pattern_ops)` | Case-insensitive patient name search |
+| `patients` | `patients_clinic_phone_idx` | `(clinic_id, phone) WHERE phone IS NOT NULL` | Phone lookup & duplicate matching |
+| `patients` | `patients_clinic_dob_idx` | `(clinic_id, date_of_birth) WHERE date_of_birth IS NOT NULL` | Exact name + DOB duplicate matching |
+| `patients` | `patients_created_by_idx` | `(created_by)` | FK index |
+| `patients` | `patients_updated_by_idx` | `(updated_by) WHERE updated_by IS NOT NULL` | Partial FK index |
+| `patients` | `patients_archived_by_idx` | `(archived_by) WHERE archived_by IS NOT NULL` | Partial FK index |
+| `private.clinic_patient_counters` | `clinic_patient_counters_pkey` | `UNIQUE (clinic_id)` | Per-clinic atomic sequence counter PK |
+| `private.rate_limits` | `rate_limits_pkey` | `UNIQUE (bucket, subject, window_start)` | Composite fixed-window rate-limit counter PK |
+| `private.rate_limits` | `rate_limits_expires_at_idx` | `(expires_at)` | Indexed expired-counter cleanup |
 
 ---
 
 ## Security, RLS & Future Auth/RBAC Contracts
 
 ### Deny-by-Default & Least-Privilege Grants
-- `anon` and `PUBLIC` have **zero privileges** on all 7 `public` tables and zero `TO anon` RLS policies.
-- Default `authenticated` privileges were explicitly revoked on all 7 tables and replaced with least-privilege table and column grants:
-  - `public.clinics`: `authenticated` holds `SELECT` and column-scoped `UPDATE (name, slug, email, phone, address, city, state, pincode, status)` restricted by RLS to active clinic `owner`s only (`clinics_update_owner_only`). Direct `INSERT` and updates to `id`, `created_by`, `created_at`, `updated_at`, `onboarding_idempotency_key`, and `onboarding_request_hash` are revoked.
+- `anon` and `PUBLIC` have **zero privileges** on all 10 `public` tables and zero `TO anon` RLS policies.
+- Default `authenticated` privileges were explicitly revoked across all tables and replaced with least-privilege table and column grants:
+  - `public.profiles`: `authenticated` holds `SELECT` and column-scoped `UPDATE (full_name, phone, avatar_url)` constrained by `profiles_update_own` (`id` / `created_at` / `updated_at` and direct `INSERT`/`DELETE` revoked).
+  - `public.clinics`: `authenticated` holds `SELECT` only (`clinics_select_member_or_admin`). Direct `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` were revoked from `PUBLIC`, `anon`, and `authenticated` in Phase 2.5 (`20261222171527`); clinic provisioning runs exclusively via `create_clinic_with_owner(...)`.
   - `public.clinic_members`: Direct `INSERT`, `UPDATE`, and `DELETE` are revoked from `authenticated`, `anon`, and `PUBLIC`. Mutations happen exclusively through atomic `update_clinic_member_role`, `update_clinic_member_status`, and `accept_clinic_invitation` RPCs; `SELECT` returns staff rows only for active `owner`/`manager` callers (`clinic_members_select_member`) and self-membership rows for all members (including suspended/inactive).
   - `public.clinic_invitations`: Direct `INSERT`, `UPDATE`, and `DELETE` are revoked; column-level `SELECT` excludes `token_hash` and RLS limits direct visibility to active clinic `owner`s (`clinic_invitations_select_owner_only`).
-  - `public.clinic_settings`: `authenticated` holds `SELECT` and column-scoped `UPDATE (timezone, currency, logo_url, appointment_duration, online_booking_enabled)` restricted to active clinic `owner`s (`clinic_settings_update_owner_only`).
+  - `public.clinic_settings`: `authenticated` holds `SELECT` only (`clinic_settings_select_member_or_admin`). Direct `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` were revoked from `PUBLIC`, `anon`, and `authenticated` in Phase 2.5 (`20261222171527`).
   - `public.platform_admins`: `SELECT` only for `authenticated`.
-  - `public.audit_logs`: `SELECT` (restricted by `audit_logs_select_clinic_owner_or_admin` to clinic `owner`s and `platform_admins`) only for authenticated queries; `UPDATE`, `DELETE`, `TRUNCATE`, and direct client `INSERT` are revoked.
-- `public.doctor_profiles` & `public.clinic_doctors`: `SELECT` only for authorized `authenticated` roles; `INSERT`/`UPDATE`/`DELETE` revoked from `PUBLIC`/`anon`/`authenticated` (mutations restricted to self-service and clinic-owner RPCs; platform admins excluded from clinical access).
-- RLS is enabled on every table (`profiles`, `clinics`, `clinic_members`, `platform_admins`, `clinic_invitations`, `clinic_settings`, `audit_logs`, `doctor_profiles`, `clinic_doctors`).
+  - `public.audit_logs`: `SELECT` (restricted by `audit_logs_select_clinic_owner_or_admin` to clinic `owner`s and `platform_admins`) only for authenticated queries; `UPDATE`, `DELETE`, `TRUNCATE`, and direct client `INSERT` are revoked, backed by `prevent_audit_log_mutation()`.
+  - `public.doctor_profiles` & `public.clinic_doctors`: `SELECT` only for authorized `authenticated` roles; `INSERT`/`UPDATE`/`DELETE` revoked from `PUBLIC`/`anon`/`authenticated` (mutations restricted to self-service and clinic-owner RPCs; `platform_admins` excluded from clinical access).
+  - `public.patients`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are completely revoked from `PUBLIC`, `anon`, and `authenticated` (with defense-in-depth `patients_select_authorized` RLS enabled); all reads and writes operate solely through `get_clinic_patients`, `get_clinic_patient_details`, `check_patient_duplicates`, `create_patient`, `update_patient`, and `update_patient_status`.
+  - `private.clinic_patient_counters` & `private.rate_limits`: Zero `PUBLIC`, `anon`, or `authenticated` grants; RLS enabled on both with explicit deny policies (`clinic_patient_counters_deny_all` and `rate_limits_deny_anon_authenticated`).
+- RLS is enabled on **all 12 application and infrastructure tables** (`10` `public` + `2` `private`).
 
 ### Security Functions (`private` Schema)
 Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where privileged lookups or trigger execution are required):
@@ -348,6 +543,10 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 12. `20261222174322_phase_2_5_database_rate_limiting.sql` — added internal `private.rate_limits` and `private.consume_rate_limit()` / `private.cleanup_expired_rate_limits()`, switched `check_clinic_slug_available` and `inspect_clinic_invitation` to `VOLATILE` with HTTP `429` (`Retry-After`), and updated all 7 mutating RPCs (`create_clinic_with_owner`, `create_clinic_invitation`, `revoke_clinic_invitation`, `regenerate_clinic_invitation`, `accept_clinic_invitation`, `update_clinic_member_role`, `update_clinic_member_status`) to `RETURNS jsonb` structured envelopes with outer counter commits + inner business subtransactions (`response.status` / `Retry-After`) while dropping legacy unthrottled overloads. See [`docs/SECURITY.md`](./SECURITY.md) for the full threat model and privilege matrix.
 13. `20261224114007_phase_3_1_doctor_profile_management.sql` — added `public.clinic_doctor_status`, composite unique constraint `clinic_members_clinic_user_id_key`, `public.doctor_profiles`, `public.clinic_doctors` (with composite FKs and `ON DELETE RESTRICT`), non-unique unverified registration lookup index `doctor_profiles_reg_lookup_idx`, lifecycle & invariant triggers (`guard_clinic_doctor_invariants`, `sync_clinic_doctor_on_member_change`), rate-limit buckets (`doctor_profile_write`, `clinic_doctor_manage`), and 9 private/public RPCs (`get_own_doctor_profile`, `get_associable_clinic_doctors`, `get_clinic_doctors`, `get_clinic_doctor_details`, `create_doctor_profile`, `update_doctor_profile`, `associate_doctor_with_clinic`, `update_clinic_doctor_settings`, `update_clinic_doctor_status`). See [`docs/DOCTORS.md`](./DOCTORS.md).
 14. `20261224121714_phase_3_1_doctor_fk_indexes.sql` — added covering composite FK indexes `clinic_doctors_doctor_user_idx (doctor_profile_id, user_id)` and `clinic_doctors_member_composite_idx (clinic_id, user_id, clinic_member_id)` and dropped redundant prefix index `clinic_doctors_doctor_profile_idx`.
+15. `20261224124148_phase_3_2_patient_schema.sql` — added `public.patient_status`, `public.patient_gender`, `public.patient_contact_relation`, `private.clinic_patient_counters`, `public.patients` (with composite `UNIQUE (clinic_id, id)` and optimistic `version`), indexing (`patients_clinic_status_created_idx`, `patients_clinic_lower_name_idx`, `patients_clinic_phone_idx`, `patients_clinic_dob_idx`), `guard_patient_invariants`, `is_active_clinic_practitioner`, RLS (`patients_select_authorized`), Phase 3.2 `consume_rate_limit` buckets, and `next_patient_code` / `compute_patient_create_hash`.
+16. `20261224124246_phase_3_2_patient_rpcs.sql` — added strict RPC-only patient endpoints (`get_clinic_patients`, `get_clinic_patient_details`, `check_patient_duplicates`, `create_patient`, `update_patient`, `update_patient_status`) and revoked direct table `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `public.patients`. See [`docs/PATIENTS.md`](./PATIENTS.md).
+17. `20261224124746_phase_3_2_fix_next_patient_code.sql` — fixed unqualified `greatest()` AST resolution in `private.next_patient_code()` and added `clinic_patient_counters_deny_all` RLS policy on `private.clinic_patient_counters`.
+18. `20261224133953_phase_3_2_rate_limits_rls_hardening.sql` — enabled RLS on `private.rate_limits` and added restrictive `rate_limits_deny_anon_authenticated` policy (`anon`, `authenticated`) preserving `SECURITY DEFINER` owner bypass without `FORCE ROW LEVEL SECURITY`.
 
 ### Authoring & Applying New Migrations
 Never edit already-applied migration files or reset the remote database. Always create incremental migrations:

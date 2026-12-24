@@ -113,7 +113,7 @@
 
 Baseline snapshot before testing (`2026-12-23T09:50:25Z`) and final verification after QA cleanup (`2026-12-23T10:18:43Z`) matched cleanly:
 - **Removed Synthetic QA Records Only:** Deleted `14` QA audit logs, `19` QA rate-limit buckets, `3` synthetic QA clinics (`QA P27 Alpha Clinic`, `QA P27 Beta Clinic`, `QA P27 Suspended Clinic`), `1` synthetic `platform_admins` row, and `8` `@doctorcrm.invalid` accounts (`a0000027-0001-4000-8000-000000000001`–`008`).
-- **Preserved Non-QA Records Intact:** `auth_users: 2`, `profiles: 2` (`missing_profiles_count: 0`, `orphan_profiles_count: 0`), `clinics: 1` (`Tiwari Health Care`, active), `clinic_members: 1`, `clinic_settings: 1`, `platform_admins: 0`, `rate_limits: 0`, `clinic_invitations: 2` (`af8ca7de-...` revoked, `d83af315-...` pending receptionist), `audit_logs: 3`.
+- **Preserved Non-QA Records Intact (Historical Phase 2.7 Snapshot — December 23, 2026):** `auth_users: 2`, `profiles: 2` (`missing_profiles_count: 0`, `orphan_profiles_count: 0`), `clinics: 1` (`Tiwari Health Care`, active), `clinic_members: 1`, `clinic_settings: 1`, `platform_admins: 0`, `rate_limits: 0`, `clinic_invitations: 2` (`af8ca7de-...` revoked, `d83af315-...` pending receptionist), `audit_logs: 3`. *(Note: Later owner invitation regeneration during Phase 2.7/3.1 increased the subsequent baseline to `clinic_invitations: 3` and `audit_logs: 4`; see [`docs/DOCTORS.md`](./DOCTORS.md) and [`docs/PATIENTS.md`](./PATIENTS.md).)*
 - **Remaining Synthetic QA Users / Clinics:** `0`.
 
 ---

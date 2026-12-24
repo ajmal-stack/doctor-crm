@@ -4,6 +4,9 @@ export type ClinicRole = Enums<"clinic_role">;
 export type ClinicMemberStatus = Enums<"clinic_member_status">;
 export type ClinicDoctorStatus = Enums<"clinic_doctor_status">;
 export type InvitationStatus = Enums<"invitation_status">;
+export type PatientStatus = Enums<"patient_status">;
+export type PatientGender = Enums<"patient_gender">;
+export type PatientContactRelation = Enums<"patient_contact_relation">;
 export type InvitableClinicRole = "manager" | "doctor" | "receptionist";
 
 export const CLINIC_ROLES: readonly ClinicRole[] = [
@@ -44,7 +47,12 @@ export const CLINIC_PERMISSIONS = [
   "appointments.view",
   "appointments.manage",
   "patients.view",
+  "patients.contact.view",
   "patients.register",
+  "patients.edit",
+  "patients.archive",
+  "patients.restore",
+  "patients.history.view",
   "clinical_records.access",
   "schedules.manage",
   "queues.manage",
@@ -91,7 +99,12 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "appointments.view",
     "appointments.manage",
     "patients.view",
+    "patients.contact.view",
     "patients.register",
+    "patients.edit",
+    "patients.archive",
+    "patients.restore",
+    "patients.history.view",
     // Clinical records require a separate linked clinical profile in future phases;
     // clinic ownership alone does not grant unrestricted clinical record access.
     "schedules.manage",
@@ -106,7 +119,12 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "appointments.view",
     "appointments.manage",
     "patients.view",
+    "patients.contact.view",
     "patients.register",
+    "patients.edit",
+    "patients.archive",
+    "patients.restore",
+    "patients.history.view",
     "schedules.manage",
     "queues.manage",
   ]),
@@ -129,7 +147,9 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "appointments.view",
     "appointments.manage",
     "patients.view",
+    "patients.contact.view",
     "patients.register",
+    "patients.edit",
     "schedules.manage",
     "queues.manage",
   ]),
@@ -225,4 +245,46 @@ export function getClinicDoctorStatusLabel(status: ClinicDoctorStatus): string {
 
 export function isPractitionerEligibleRole(role: ClinicRole): boolean {
   return role === "owner" || role === "doctor";
+}
+
+export function getPatientStatusLabel(status: PatientStatus): string {
+  return status === "archived" ? "Archived" : "Active";
+}
+
+export function getPatientGenderLabel(
+  gender: PatientGender | null | undefined
+): string {
+  switch (gender) {
+    case "male":
+      return "Male";
+    case "female":
+      return "Female";
+    case "other":
+      return "Other";
+    case "prefer_not_to_say":
+      return "Prefer not to say";
+    default:
+      return "Not specified";
+  }
+}
+
+export function getPatientContactRelationLabel(
+  relation: PatientContactRelation | null | undefined
+): string {
+  switch (relation) {
+    case "parent":
+      return "Parent";
+    case "spouse":
+      return "Spouse";
+    case "child":
+      return "Child";
+    case "sibling":
+      return "Sibling";
+    case "guardian":
+      return "Guardian";
+    case "other":
+      return "Other";
+    default:
+      return "Not specified";
+  }
 }

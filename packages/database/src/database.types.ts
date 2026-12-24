@@ -405,6 +405,120 @@ export type Database = {
           },
         ]
       }
+      patients: {
+        Row: {
+          address: string | null
+          approximate_birth_year: number | null
+          archived_at: string | null
+          archived_by: string | null
+          clinic_id: string
+          created_at: string
+          created_by: string
+          date_of_birth: string | null
+          email: string | null
+          emergency_contact_name: string | null
+          emergency_contact_phone: string | null
+          emergency_contact_relation:
+            | Database["public"]["Enums"]["patient_contact_relation"]
+            | null
+          full_name: string
+          gender: Database["public"]["Enums"]["patient_gender"] | null
+          id: string
+          patient_code: string
+          phone: string | null
+          registration_idempotency_key: string | null
+          registration_request_hash: string | null
+          status: Database["public"]["Enums"]["patient_status"]
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          address?: string | null
+          approximate_birth_year?: number | null
+          archived_at?: string | null
+          archived_by?: string | null
+          clinic_id: string
+          created_at?: string
+          created_by: string
+          date_of_birth?: string | null
+          email?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          emergency_contact_relation?:
+            | Database["public"]["Enums"]["patient_contact_relation"]
+            | null
+          full_name: string
+          gender?: Database["public"]["Enums"]["patient_gender"] | null
+          id?: string
+          patient_code: string
+          phone?: string | null
+          registration_idempotency_key?: string | null
+          registration_request_hash?: string | null
+          status?: Database["public"]["Enums"]["patient_status"]
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Update: {
+          address?: string | null
+          approximate_birth_year?: number | null
+          archived_at?: string | null
+          archived_by?: string | null
+          clinic_id?: string
+          created_at?: string
+          created_by?: string
+          date_of_birth?: string | null
+          email?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          emergency_contact_relation?:
+            | Database["public"]["Enums"]["patient_contact_relation"]
+            | null
+          full_name?: string
+          gender?: Database["public"]["Enums"]["patient_gender"] | null
+          id?: string
+          patient_code?: string
+          phone?: string | null
+          registration_idempotency_key?: string | null
+          registration_request_hash?: string | null
+          status?: Database["public"]["Enums"]["patient_status"]
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patients_archived_by_fkey"
+            columns: ["archived_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patients_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patients_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patients_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       platform_admins: {
         Row: {
           created_at: string
@@ -480,6 +594,26 @@ export type Database = {
         Args: { p_slug: string }
         Returns: boolean
       }
+      check_patient_duplicates: {
+        Args: {
+          p_clinic_id: string
+          p_date_of_birth?: string
+          p_full_name?: string
+          p_patient_code?: string
+          p_phone?: string
+        }
+        Returns: {
+          approximate_birth_year: number
+          can_open_record: boolean
+          date_of_birth: string
+          full_name: string
+          match_reasons: string[]
+          patient_code: string
+          patient_id: string
+          phone: string
+          status: Database["public"]["Enums"]["patient_status"]
+        }[]
+      }
       create_clinic_invitation: {
         Args: {
           p_clinic_id: string
@@ -518,6 +652,23 @@ export type Database = {
           p_registration_number?: string
           p_specialization: string
           p_years_of_experience?: number
+        }
+        Returns: Json
+      }
+      create_patient: {
+        Args: {
+          p_address?: string
+          p_approximate_birth_year?: number
+          p_clinic_id: string
+          p_date_of_birth?: string
+          p_email?: string
+          p_emergency_contact_name?: string
+          p_emergency_contact_phone?: string
+          p_emergency_contact_relation?: Database["public"]["Enums"]["patient_contact_relation"]
+          p_full_name: string
+          p_gender?: Database["public"]["Enums"]["patient_gender"]
+          p_idempotency_key: string
+          p_phone?: string
         }
         Returns: Json
       }
@@ -579,6 +730,57 @@ export type Database = {
           specialization: string
           updated_at: string
           years_of_experience: number
+        }[]
+      }
+      get_clinic_patient_details: {
+        Args: { p_clinic_id: string; p_patient_id: string }
+        Returns: {
+          address: string
+          approximate_birth_year: number
+          archived_at: string
+          clinic_id: string
+          clinic_timezone: string
+          created_at: string
+          created_by_name: string
+          date_of_birth: string
+          email: string
+          emergency_contact_name: string
+          emergency_contact_phone: string
+          emergency_contact_relation: Database["public"]["Enums"]["patient_contact_relation"]
+          full_name: string
+          gender: Database["public"]["Enums"]["patient_gender"]
+          id: string
+          patient_code: string
+          phone: string
+          status: Database["public"]["Enums"]["patient_status"]
+          updated_at: string
+          updated_by_name: string
+          version: number
+        }[]
+      }
+      get_clinic_patients: {
+        Args: {
+          p_clinic_id: string
+          p_cursor_created_at?: string
+          p_cursor_id?: string
+          p_page_size?: number
+          p_search?: string
+          p_status_filter?: Database["public"]["Enums"]["patient_status"]
+        }
+        Returns: {
+          approximate_birth_year: number
+          clinic_id: string
+          created_at: string
+          date_of_birth: string
+          full_name: string
+          gender: Database["public"]["Enums"]["patient_gender"]
+          has_more: boolean
+          id: string
+          patient_code: string
+          phone: string
+          status: Database["public"]["Enums"]["patient_status"]
+          updated_at: string
+          version: number
         }[]
       }
       get_clinic_staff_directory: {
@@ -688,6 +890,33 @@ export type Database = {
         }
         Returns: Json
       }
+      update_patient: {
+        Args: {
+          p_address?: string
+          p_approximate_birth_year?: number
+          p_clinic_id: string
+          p_date_of_birth?: string
+          p_email?: string
+          p_emergency_contact_name?: string
+          p_emergency_contact_phone?: string
+          p_emergency_contact_relation?: Database["public"]["Enums"]["patient_contact_relation"]
+          p_expected_version: number
+          p_full_name: string
+          p_gender?: Database["public"]["Enums"]["patient_gender"]
+          p_patient_id: string
+          p_phone?: string
+        }
+        Returns: Json
+      }
+      update_patient_status: {
+        Args: {
+          p_clinic_id: string
+          p_expected_version: number
+          p_new_status: Database["public"]["Enums"]["patient_status"]
+          p_patient_id: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       clinic_doctor_status: "active" | "inactive" | "suspended"
@@ -695,6 +924,15 @@ export type Database = {
       clinic_role: "owner" | "manager" | "doctor" | "receptionist"
       clinic_status: "active" | "inactive" | "suspended"
       invitation_status: "pending" | "accepted" | "revoked" | "expired"
+      patient_contact_relation:
+        | "parent"
+        | "spouse"
+        | "child"
+        | "sibling"
+        | "guardian"
+        | "other"
+      patient_gender: "male" | "female" | "other" | "prefer_not_to_say"
+      patient_status: "active" | "archived"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -827,6 +1065,16 @@ export const Constants = {
       clinic_role: ["owner", "manager", "doctor", "receptionist"],
       clinic_status: ["active", "inactive", "suspended"],
       invitation_status: ["pending", "accepted", "revoked", "expired"],
+      patient_contact_relation: [
+        "parent",
+        "spouse",
+        "child",
+        "sibling",
+        "guardian",
+        "other",
+      ],
+      patient_gender: ["male", "female", "other", "prefer_not_to_say"],
+      patient_status: ["active", "archived"],
     },
   },
 } as const

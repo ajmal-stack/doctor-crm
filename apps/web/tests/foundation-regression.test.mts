@@ -43,6 +43,11 @@ import {
   validateDoctorProfileInput,
 } from "@/lib/doctors/validation";
 import {
+  formatPatientAgeSummary,
+  getClinicTodayParts,
+  validatePatientInput,
+} from "@/lib/patients/validation";
+import {
   hasClinicPermission,
   hasPlatformPermission,
   isInvitableClinicRole,
@@ -326,6 +331,13 @@ describe("Role-based dashboard navigation", () => {
     assert.equal(getActiveNavKey("/dashboard/doctors"), "doctors");
     assert.equal(getActiveNavKey("/dashboard/doctors/new"), "doctors");
     assert.equal(getDashboardBreadcrumbs("/dashboard/profile", "c1").at(-1)?.label, "My Profile");
+    assert.equal(getActiveNavKey("/dashboard/patients"), "patients");
+    assert.equal(getActiveNavKey("/dashboard/patients/new"), "patients");
+    assert.equal(getDashboardBreadcrumbs("/dashboard/patients", "c1").at(-1)?.label, "Patients");
+    assert.equal(
+      getDashboardBreadcrumbs("/dashboard/patients/new", "c1").at(-1)?.label,
+      "Register Patient"
+    );
     assert.equal(getDashboardBreadcrumbs("/dashboard/doctors", "c1").at(-1)?.label, "Doctors");
     assert.equal(
       getDashboardBreadcrumbs("/dashboard/doctors/new", "c1").at(-1)?.label,
@@ -411,6 +423,95 @@ describe("Phase 3.1 doctor profile RBAC and validation", () => {
       assert.ok(invalidAssoc.fieldErrors.consultationFee);
       assert.ok(invalidAssoc.fieldErrors.appointmentDuration);
       assert.ok(invalidAssoc.fieldErrors.onlineBookingEnabled);
+    }
+  });
+});
+
+describe("Phase 3.2 patient management RBAC and validation", () => {
+  it("enforces role boundaries for patient registration, contact details, archive, and history", () => {
+    assert.equal(hasClinicPermission("owner", "patients.archive"), true);
+    assert.equal(hasClinicPermission("manager", "patients.restore"), true);
+    assert.equal(hasClinicPermission("manager", "patients.history.view"), true);
+    assert.equal(hasClinicPermission("receptionist", "patients.register"), true);
+    assert.equal(hasClinicPermission("receptionist", "patients.edit"), true);
+    assert.equal(hasClinicPermission("receptionist", "patients.contact.view"), true);
+    assert.equal(hasClinicPermission("receptionist", "patients.archive"), false);
+    assert.equal(hasClinicPermission("receptionist", "patients.history.view"), false);
+    assert.equal(hasClinicPermission("doctor", "patients.view"), true);
+    assert.equal(hasClinicPermission("doctor", "patients.contact.view"), false);
+    assert.equal(hasClinicPermission("doctor", "patients.register"), false);
+    assert.equal(hasClinicPermission("doctor", "patients.edit"), false);
+    assert.equal(hasClinicPermission("doctor", "patients.archive"), false);
+  });
+
+  it("supports single-char Unicode names, clinic-TZ approximate birth year, optional contacts, and guardian relations", () => {
+    const clinicId = "148ab189-cb18-477f-be56-5ca31ebc3770";
+    const singleUnicode = validatePatientInput({
+      clinicId,
+      fullName: "  ई  ",
+      ageMode: "none",
+    });
+    assert.equal(singleUnicode.ok, true);
+    if (singleUnicode.ok) {
+      assert.equal(singleUnicode.data.fullName, "ई");
+      assert.equal(singleUnicode.data.phone, null);
+      assert.equal(singleUnicode.data.dateOfBirth, null);
+      assert.equal(singleUnicode.data.approximateBirthYear, null);
+    }
+
+    const { year: istYear } = getClinicTodayParts("Asia/Kolkata");
+    const approx = validatePatientInput(
+      {
+        clinicId,
+        fullName: "Aarav Verma",
+        ageMode: "approx_age",
+        approximateAgeYears: 10,
+        phone: "",
+        emergencyContactName: "Meena Verma",
+        emergencyContactPhone: "9876543210",
+        emergencyContactRelation: "guardian",
+      },
+      "Asia/Kolkata"
+    );
+    assert.equal(approx.ok, true);
+    if (approx.ok) {
+      assert.equal(approx.data.approximateBirthYear, istYear - 10);
+      assert.equal(approx.data.emergencyContactPhone, "+919876543210");
+      assert.equal(approx.data.emergencyContactRelation, "guardian");
+    }
+
+    const summary = formatPatientAgeSummary(null, istYear - 34, "Asia/Kolkata");
+    assert.deepEqual(summary, { label: "~34 yrs (approx.)", isApproximate: true });
+  });
+
+  it("rejects empty names, future dates of birth, malformed phones, and orphan relations", () => {
+    const clinicId = "148ab189-cb18-477f-be56-5ca31ebc3770";
+    const bad = validatePatientInput({
+      clinicId,
+      fullName: "   ",
+      ageMode: "dob",
+      dateOfBirth: "2099-12-31",
+      phone: "123",
+      email: "bad",
+      emergencyContactRelation: "parent",
+    });
+    assert.equal(bad.ok, false);
+    if (!bad.ok) {
+      assert.ok(bad.fieldErrors.fullName);
+      assert.ok(bad.fieldErrors.dateOfBirth);
+      assert.ok(bad.fieldErrors.phone);
+      assert.ok(bad.fieldErrors.email);
+      assert.ok(bad.fieldErrors.emergencyContactRelation);
+    }
+
+    const hintRateErr = parseRpcEnvelope(null, {
+      code: "RATE_LIMITED",
+      message: "Too many patient detail requests.",
+      hint: "Retry after 45 seconds",
+    });
+    assert.equal(hintRateErr.ok, false);
+    if (!hintRateErr.ok) {
+      assert.equal(hintRateErr.retryAfterSeconds, 45);
     }
   });
 });
