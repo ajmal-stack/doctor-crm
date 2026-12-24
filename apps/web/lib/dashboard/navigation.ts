@@ -67,6 +67,13 @@ const RAW_NAV_GROUPS: readonly DashboardNavGroup[] = [
         requiredPermission: "patients.view",
       },
       {
+        key: "schedules",
+        label: "Schedules",
+        href: "/dashboard/schedules",
+        icon: "schedules",
+        requiredPermission: "schedules.view",
+      },
+      {
         key: "staff",
         label: "Staff Management",
         href: "/dashboard/staff",
@@ -87,15 +94,6 @@ const RAW_NAV_GROUPS: readonly DashboardNavGroup[] = [
         comingSoon: true,
         requiredPermission: "appointments.view",
         description: "Patient appointment booking and slot scheduling.",
-      },
-      {
-        key: "schedules",
-        label: "Schedules",
-        icon: "schedules",
-        disabled: true,
-        comingSoon: true,
-        requiredPermission: "schedules.manage",
-        description: "OPD timings, consultation windows, and leave calendars.",
       },
       {
         key: "queue",
@@ -207,6 +205,12 @@ export function getActiveNavKey(pathname: string): string {
     return "patients";
   }
   if (
+    pathname === "/dashboard/schedules" ||
+    pathname.startsWith("/dashboard/schedules/")
+  ) {
+    return "schedules";
+  }
+  if (
     pathname === "/dashboard/doctors" ||
     pathname.startsWith("/dashboard/doctors/")
   ) {
@@ -298,6 +302,19 @@ export function getDashboardBreadcrumbs(
         return [workspaceRoot, doctorsRoot, { label: "Doctor Profile" }];
       }
       return [workspaceRoot, { label: "Doctors" }];
+    }
+    case "schedules": {
+      const schedulesRoot: BreadcrumbSegment = {
+        label: "Schedules",
+        href:
+          pathname === "/dashboard/schedules"
+            ? undefined
+            : buildDashboardHref("/dashboard/schedules", clinicId),
+      };
+      if (pathname.startsWith("/dashboard/schedules/")) {
+        return [workspaceRoot, schedulesRoot, { label: "Doctor Schedule" }];
+      }
+      return [workspaceRoot, { label: "Schedules" }];
     }
     case "staff":
       return [workspaceRoot, { label: "Staff Management" }];

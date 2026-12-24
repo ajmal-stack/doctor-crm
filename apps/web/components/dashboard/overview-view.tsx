@@ -325,6 +325,24 @@ export function OverviewView({
               />
             ) : null}
 
+            {hasClinicPermission(role, "schedules.view") ? (
+              <QuickActionCard
+                title="Doctor Schedules"
+                description={
+                  hasClinicPermission(role, "schedules.manage")
+                    ? "Configure recurring OPD hours, date leave overrides, and slot availability."
+                    : "View recurring doctor schedules, leave overrides, and open consultation slots."
+                }
+                href={buildDashboardHref("/dashboard/schedules", clinic.id)}
+                icon={<ClockCircleOutlined />}
+                actionLabel={
+                  hasClinicPermission(role, "schedules.manage")
+                    ? "Manage schedules"
+                    : "View schedules"
+                }
+              />
+            ) : null}
+
             {canViewStaff ? (
               <QuickActionCard
                 title="Staff Management"

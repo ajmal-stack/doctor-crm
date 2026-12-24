@@ -20,6 +20,7 @@ export function ClinicDoctorConfigForm({
   currency,
   initialConsultationFee,
   initialAppointmentDuration,
+  initialScheduleVersion,
   doctorStatus,
 }: {
   clinicId: string;
@@ -28,6 +29,7 @@ export function ClinicDoctorConfigForm({
   currency: string;
   initialConsultationFee: number;
   initialAppointmentDuration: number;
+  initialScheduleVersion: number;
   doctorStatus: ClinicDoctorStatus;
 }) {
   const router = useRouter();
@@ -38,6 +40,9 @@ export function ClinicDoctorConfigForm({
   );
   const [appointmentDuration, setAppointmentDuration] = useState<number>(
     initialAppointmentDuration
+  );
+  const [scheduleVersion, setScheduleVersion] = useState<number>(
+    initialScheduleVersion
   );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{
@@ -56,6 +61,7 @@ export function ClinicDoctorConfigForm({
       consultationFee,
       appointmentDuration,
       onlineBookingEnabled: false,
+      expectedScheduleVersion: scheduleVersion,
     });
 
     if (!validated.ok) {
@@ -75,6 +81,7 @@ export function ClinicDoctorConfigForm({
         consultationFee: validated.data.consultationFee,
         appointmentDuration: validated.data.appointmentDuration,
         onlineBookingEnabled: false,
+        expectedScheduleVersion: validated.data.expectedScheduleVersion,
       });
 
       if (!result.ok) {
@@ -87,7 +94,14 @@ export function ClinicDoctorConfigForm({
             result.message ??
             "Unable to save clinic practice configuration.",
         });
+        if (result.code === "STALE_WRITE") {
+          router.refresh();
+        }
         return;
+      }
+
+      if (typeof result.data?.scheduleVersion === "number") {
+        setScheduleVersion(result.data.scheduleVersion);
       }
 
       setConsultationFee(String(validated.data.consultationFee));

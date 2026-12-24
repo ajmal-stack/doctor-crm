@@ -73,6 +73,7 @@ export type Database = {
           doctor_profile_id: string
           id: string
           online_booking_enabled: boolean
+          schedule_version: number
           status: Database["public"]["Enums"]["clinic_doctor_status"]
           updated_at: string
           user_id: string
@@ -87,6 +88,7 @@ export type Database = {
           doctor_profile_id: string
           id?: string
           online_booking_enabled?: boolean
+          schedule_version?: number
           status?: Database["public"]["Enums"]["clinic_doctor_status"]
           updated_at?: string
           user_id: string
@@ -100,6 +102,7 @@ export type Database = {
           doctor_profile_id?: string
           id?: string
           online_booking_enabled?: boolean
+          schedule_version?: number
           status?: Database["public"]["Enums"]["clinic_doctor_status"]
           updated_at?: string
           user_id?: string
@@ -405,6 +408,148 @@ export type Database = {
           },
         ]
       }
+      doctor_schedule_exceptions: {
+        Row: {
+          clinic_doctor_id: string
+          clinic_id: string
+          created_at: string
+          created_by: string
+          effective_end_minute: number | null
+          effective_start_minute: number | null
+          end_time: string | null
+          exception_date: string
+          exception_type: Database["public"]["Enums"]["schedule_exception_type"]
+          id: string
+          reason_category: Database["public"]["Enums"]["schedule_exception_reason"]
+          start_time: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          clinic_doctor_id: string
+          clinic_id: string
+          created_at?: string
+          created_by: string
+          effective_end_minute?: never
+          effective_start_minute?: never
+          end_time?: string | null
+          exception_date: string
+          exception_type: Database["public"]["Enums"]["schedule_exception_type"]
+          id?: string
+          reason_category: Database["public"]["Enums"]["schedule_exception_reason"]
+          start_time?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          clinic_doctor_id?: string
+          clinic_id?: string
+          created_at?: string
+          created_by?: string
+          effective_end_minute?: never
+          effective_start_minute?: never
+          end_time?: string | null
+          exception_date?: string
+          exception_type?: Database["public"]["Enums"]["schedule_exception_type"]
+          id?: string
+          reason_category?: Database["public"]["Enums"]["schedule_exception_reason"]
+          start_time?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "doctor_schedule_exceptions_clinic_doctor_fkey"
+            columns: ["clinic_id", "clinic_doctor_id"]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "doctor_schedule_exceptions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doctor_schedule_exceptions_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      doctor_weekly_availability: {
+        Row: {
+          clinic_doctor_id: string
+          clinic_id: string
+          created_at: string
+          created_by: string
+          day_of_week: number
+          end_minute: number | null
+          end_time: string
+          id: string
+          start_minute: number | null
+          start_time: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          clinic_doctor_id: string
+          clinic_id: string
+          created_at?: string
+          created_by: string
+          day_of_week: number
+          end_minute?: never
+          end_time: string
+          id?: string
+          start_minute?: never
+          start_time: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          clinic_doctor_id?: string
+          clinic_id?: string
+          created_at?: string
+          created_by?: string
+          day_of_week?: number
+          end_minute?: never
+          end_time?: string
+          id?: string
+          start_minute?: never
+          start_time?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "doctor_weekly_availability_clinic_doctor_fkey"
+            columns: ["clinic_id", "clinic_doctor_id"]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "doctor_weekly_availability_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doctor_weekly_availability_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patients: {
         Row: {
           address: string | null
@@ -702,10 +847,15 @@ export type Database = {
           qualifications: string
           registration_council: string
           registration_number: string
+          schedule_version: number
           specialization: string
           updated_at: string
           years_of_experience: number
         }[]
+      }
+      get_clinic_doctor_schedule: {
+        Args: { p_clinic_doctor_id: string; p_clinic_id: string }
+        Returns: Json
       }
       get_clinic_doctors: {
         Args: { p_clinic_id: string }
@@ -727,6 +877,7 @@ export type Database = {
           qualifications: string
           registration_council: string
           registration_number: string
+          schedule_version: number
           specialization: string
           updated_at: string
           years_of_experience: number
@@ -799,6 +950,34 @@ export type Database = {
           user_id: string
         }[]
       }
+      get_doctor_available_slots: {
+        Args: {
+          p_clinic_doctor_id: string
+          p_clinic_id: string
+          p_end_date: string
+          p_start_date: string
+        }
+        Returns: {
+          clinic_timezone: string
+          duration_minutes: number
+          end_local_time: string
+          schedule_source: string
+          schedule_version: number
+          slot_date: string
+          slot_end_at: string
+          slot_start_at: string
+          start_local_time: string
+        }[]
+      }
+      get_doctor_schedule_exceptions: {
+        Args: {
+          p_clinic_doctor_id: string
+          p_clinic_id: string
+          p_end_date: string
+          p_start_date: string
+        }
+        Returns: Json
+      }
       get_own_doctor_profile: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -842,6 +1021,27 @@ export type Database = {
         }
         Returns: Json
       }
+      replace_doctor_date_schedule: {
+        Args: {
+          p_clinic_doctor_id: string
+          p_clinic_id: string
+          p_exception_date: string
+          p_expected_schedule_version: number
+          p_mode: string
+          p_reason_category?: Database["public"]["Enums"]["schedule_exception_reason"]
+          p_windows?: Json
+        }
+        Returns: Json
+      }
+      replace_doctor_weekly_schedule: {
+        Args: {
+          p_clinic_doctor_id: string
+          p_clinic_id: string
+          p_expected_schedule_version: number
+          p_intervals: Json
+        }
+        Returns: Json
+      }
       revoke_clinic_invitation: {
         Args: { p_invitation_id: string }
         Returns: Json
@@ -852,6 +1052,7 @@ export type Database = {
           p_clinic_doctor_id: string
           p_clinic_id: string
           p_consultation_fee: number
+          p_expected_schedule_version?: number
           p_online_booking_enabled?: boolean
         }
         Returns: Json
@@ -933,6 +1134,13 @@ export type Database = {
         | "other"
       patient_gender: "male" | "female" | "other" | "prefer_not_to_say"
       patient_status: "active" | "archived"
+      schedule_exception_reason:
+        | "doctor_leave"
+        | "clinic_holiday"
+        | "partial_leave"
+        | "extra_hours"
+        | "schedule_override"
+      schedule_exception_type: "full_day_off" | "custom_window"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1075,6 +1283,14 @@ export const Constants = {
       ],
       patient_gender: ["male", "female", "other", "prefer_not_to_say"],
       patient_status: ["active", "archived"],
+      schedule_exception_reason: [
+        "doctor_leave",
+        "clinic_holiday",
+        "partial_leave",
+        "extra_hours",
+        "schedule_override",
+      ],
+      schedule_exception_type: ["full_day_off", "custom_window"],
     },
   },
 } as const

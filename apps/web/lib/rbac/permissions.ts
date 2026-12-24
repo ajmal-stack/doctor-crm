@@ -54,7 +54,10 @@ export const CLINIC_PERMISSIONS = [
   "patients.restore",
   "patients.history.view",
   "clinical_records.access",
+  "schedules.view",
+  "schedules.slots.view",
   "schedules.manage",
+  "schedules.exceptions.manage",
   "queues.manage",
 ] as const;
 
@@ -107,7 +110,10 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "patients.history.view",
     // Clinical records require a separate linked clinical profile in future phases;
     // clinic ownership alone does not grant unrestricted clinical record access.
+    "schedules.view",
+    "schedules.slots.view",
     "schedules.manage",
+    "schedules.exceptions.manage",
     "queues.manage",
   ]),
   manager: new Set<ClinicPermission>([
@@ -125,7 +131,10 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "patients.archive",
     "patients.restore",
     "patients.history.view",
+    "schedules.view",
+    "schedules.slots.view",
     "schedules.manage",
+    "schedules.exceptions.manage",
     "queues.manage",
   ]),
   doctor: new Set<ClinicPermission>([
@@ -137,7 +146,8 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "appointments.view",
     "patients.view",
     "clinical_records.access",
-    "schedules.manage",
+    "schedules.view",
+    "schedules.slots.view",
     "queues.manage",
   ]),
   receptionist: new Set<ClinicPermission>([
@@ -150,7 +160,8 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "patients.contact.view",
     "patients.register",
     "patients.edit",
-    "schedules.manage",
+    "schedules.view",
+    "schedules.slots.view",
     "queues.manage",
   ]),
 };

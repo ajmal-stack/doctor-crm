@@ -80,6 +80,15 @@ export function DoctorDetailView({
     "doctor_profile.edit_own"
   );
   const canOpenEdit = canConfigure || (doctor.isOwnProfile && canEditOwn);
+  const canManageSchedule = hasClinicPermission(currentRole, "schedules.manage");
+  const canViewSchedule =
+    canManageSchedule ||
+    (hasClinicPermission(currentRole, "schedules.view") &&
+      ((currentRole === "doctor" &&
+        doctor.isOwnProfile &&
+        doctor.doctorStatus === "active") ||
+        (currentRole === "receptionist" &&
+          doctor.doctorStatus === "active")));
 
   const memberEligibleForActivation =
     doctor.memberStatus === "active" &&
@@ -160,6 +169,18 @@ export function DoctorDetailView({
             <Link href={buildDashboardHref("/dashboard/doctors", clinicId)}>
               <Button icon={<ArrowLeftOutlined />}>All Doctors</Button>
             </Link>
+            {canViewSchedule ? (
+              <Link
+                href={buildDashboardHref(
+                  `/dashboard/schedules/${doctor.clinicDoctorId}`,
+                  clinicId
+                )}
+              >
+                <Button icon={<ClockCircleOutlined />}>
+                  {canManageSchedule ? "Manage Schedule" : "View Schedule"}
+                </Button>
+              </Link>
+            ) : null}
             {canOpenEdit ? (
               <Link
                 href={buildDashboardHref(

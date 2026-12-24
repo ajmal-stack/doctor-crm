@@ -13,6 +13,7 @@ Authenticated clinic workspace routes live under `apps/web/app/(protected)/dashb
 | `/dashboard` | `OverviewView` | Active clinic membership (`clinic.view`) | Role-aware clinic status summary, authorized counts, setup readiness, quick actions, and roadmap preview. |
 | `/dashboard/doctors` | `DoctorsDirectoryView` + detail/new/edit views | `doctors.view` *(sub-routes role-gated)* | Clinic practitioner directory, self-service profile creation, owner clinic-fee configuration, and practitioner lifecycle (`Phase 3.1`). |
 | `/dashboard/patients` | `PatientsDirectoryView` + detail/new/edit views | `patients.view` *(practitioner assoc. req. for doctors)* | Keyset-paginated patient directory, walk-in registration with duplicate detection, PII-masked doctor view, and archive/restore lifecycle (`Phase 3.2`, [`docs/PATIENTS.md`](./PATIENTS.md)). |
+| `/dashboard/schedules` | `SchedulesDirectoryAndWorkspace` + `DoctorScheduleWorkspace` (`/schedules/[doctorId]`) | `schedules.view` *(edits gated by `schedules.manage` + `schedules.exceptions.manage`)* | Doctor availability hub, recurring multi-shift weekly editor (`24:00` end-of-day, copy weekdays), whole-date exception & partial-leave converter, and dynamic slot preview (`Phase 3.3`, [`docs/SCHEDULES.md`](./docs/SCHEDULES.md)). |
 | `/dashboard/staff` | `StaffManagementView` / `AccessDeniedState` | `staff.view` | Staff directory (Owner + Manager) and invite/role/status administration (Owner only), embedded cleanly inside `DashboardShell`. |
 | `/dashboard/clinic` | `ClinicDetailsView` | `clinic.view` | Strictly read-only workspace identity, address, and operational preference baseline. |
 | `/dashboard/profile` | `MyProfileView` | `staff.self.view` | Verified account email summary, active clinic memberships list, and constrained profile editor (`full_name`, `phone`, `avatar_url`). |
@@ -83,10 +84,10 @@ Centralized navigation helpers reside in `apps/web/lib/dashboard/navigation.ts` 
    - `Overview` (`/dashboard`, requires `clinic.view`) — all active clinic roles
    - `Doctors` (`/dashboard/doctors`, requires `doctors.view`) — active clinic roles *(Phase 3.1; `/new`, `/[doctorId]`, `/[doctorId]/edit`)*
    - `Patients` (`/dashboard/patients`, requires `patients.view`) — active `owner`, `manager`, `receptionist`, and active practitioner `doctor` members *(Phase 3.2; `/new`, `/[patientId]`, `/[patientId]/edit`)*
+   - `Schedules` (`/dashboard/schedules`, requires `schedules.view`) — `owner` & `manager` (full schedule & exception management), `doctor` (read-only own active schedule + slots), `receptionist` (read-only active doctors' schedules + slots) *(Phase 3.3; `/dashboard/schedules/[doctorId]`)*
    - `Staff Management` (`/dashboard/staff`, requires `staff.view`) — `owner`, `manager` only
 2. **Clinical Modules — Future** *(non-interactive `Coming Soon` items with `aria-disabled="true"`)*
    - `Appointments` (`appointments.view`)
-   - `Schedules` (`schedules.manage`)
    - `Live Queue` (`queues.manage`)
 3. **Management — Future** *(non-interactive `Coming Soon` items filtered by role)*
    - `Display Devices` (`staff.view`) — `owner`, `manager`
@@ -99,6 +100,9 @@ Centralized navigation helpers reside in `apps/web/lib/dashboard/navigation.ts` 
 ### Multi-Clinic Query Continuity
 
 All navigation links and breadcrumb parents preserve the active clinic selection via `buildDashboardHref(path, clinicId)` (`?clinic=<uuid>`). When a multi-clinic user uses `ClinicSwitcher` from `/dashboard/staff` to switch into another clinic where their role lacks `staff.view`, the switcher routes safely to `/dashboard?clinic=<targetClinicId>`. Manual navigation to `/dashboard/staff` without `staff.view` hits the server guard `authorizeClinicPermission("staff.view", ...)` and renders the 403 `AccessDeniedState` inside `DashboardShell`.
+
+### Reusable Unsaved-Navigation Guard
+`DashboardShell` wraps workspace routes in `UnsavedNavigationProvider` ([`unsaved-navigation-guard.tsx`](../apps/web/components/navigation/unsaved-navigation-guard.tsx)), protecting dirty forms (such as Phase 3.3 weekly and date-override schedule editors) across desktop and mobile sidebar `<GuardedLink>` items, header breadcrumbs, `ClinicSwitcher`, and `UserMenu` profile/clinic links alongside a single `beforeunload` reload/close listener while leaving `Sign Out` and auth redirects unblocked. Browser Back/Forward `popstate` soft transitions without document reload are not intercepted by design in App Router.
 
 ---
 
@@ -123,7 +127,7 @@ Navigation visibility is strictly a UI presentation layer; enforcement remains s
 
 ## 6. Architecture Review: Independent Route Shell Mounting
 
-`DashboardShell` is mounted independently by each dynamic dashboard page route (`/dashboard`, `/dashboard/doctors`, `/dashboard/doctors/new`, `/dashboard/doctors/[doctorId]`, `/dashboard/doctors/[doctorId]/edit`, `/dashboard/patients`, `/dashboard/patients/new`, `/dashboard/patients/[patientId]`, `/dashboard/patients/[patientId]/edit`, `/dashboard/staff`, `/dashboard/clinic`, and `/dashboard/profile`) rather than via a single shared `apps/web/app/(protected)/dashboard/layout.tsx`.
+`DashboardShell` is mounted independently by each dynamic dashboard page route (`/dashboard`, `/dashboard/doctors`, `/dashboard/doctors/new`, `/dashboard/doctors/[doctorId]`, `/dashboard/doctors/[doctorId]/edit`, `/dashboard/patients`, `/dashboard/patients/new`, `/dashboard/patients/[patientId]`, `/dashboard/patients/[patientId]/edit`, `/dashboard/schedules`, `/dashboard/schedules/[doctorId]`, `/dashboard/staff`, `/dashboard/clinic`, and `/dashboard/profile`) rather than via a single shared `apps/web/app/(protected)/dashboard/layout.tsx`.
 
 - **Reason:** In Next.js App Router, layouts do not receive URL `searchParams` (`?clinic=<uuid>`). Because `ClinicSwitcher`, header clinic context, active clinic permissions, and role-filtered sidebar items depend directly on the requested clinic resolved per request by `requireActiveClinicMembership()` or `authorizeClinicPermission()`, rendering `DashboardShell` from each page ensures server-validated multi-clinic state stays synchronized.
 - **Impact on Sidebar State:** Local client UI state (`collapsed`) inside `DashboardShell` resets to expanded (`false`) when navigating across distinct route files (`/dashboard` -> `/dashboard/doctors` -> `/dashboard/patients` -> `/dashboard/staff` -> `/dashboard/clinic` -> `/dashboard/profile`). The mobile `Drawer` starts closed on route transitions.
@@ -160,7 +164,7 @@ Navigation visibility is strictly a UI presentation layer; enforcement remains s
 1. **Custom SMTP & Real Inbox Verification:** Resend custom SMTP live inbox delivery verification for signup confirmation, verification resend, and password reset emails remains pending.
 2. **Leaked-Password Protection:** `auth_leaked_password_protection` remains disabled in Supabase Auth (requires Supabase plan supporting HIBP integration).
 3. **CSP Enforcement:** Promote `Content-Security-Policy-Report-Only` to enforced `Content-Security-Policy` after staging custom-domain HTTPS soak validation.
-4. **Backup & Restore Testing:** Automated daily backups/PITR require upgrading off Supabase Free (`tier_free`), followed by executing an isolated encrypted backup & restore verification test before live patient onboarding.
+4. **Backup & Restore Testing:** Automated daily backups/PITR require upgrading off Supabase Free (`tier_free`), whereas manual encrypted backup and restore verification testing can be evaluated independently of purchasing a paid Supabase subscription before live patient onboarding.
 5. **Privileged Multi-Session Concurrency Testing:** Complete `service_role`/multi-session race verification in an authorized staging environment.
 6. **Infrastructure-Level Invitation Token Log Redaction:** Configure proxy/CDN/edge query-parameter redaction for initial `?token=...` requests hitting `/invite/accept`.
 7. **Public Endpoint Abuse Protection:** Add edge/WAF rate limiting complementing PostgreSQL RPC throttling for read routes and SSR page loads.

@@ -113,6 +113,7 @@ export function DoctorEditView({
             currency={doctor.currency}
             initialConsultationFee={doctor.consultationFee}
             initialAppointmentDuration={doctor.appointmentDuration}
+            initialScheduleVersion={doctor.scheduleVersion}
             doctorStatus={doctor.doctorStatus}
           />
         </SectionCard>

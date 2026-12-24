@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useTransition } from "react";
-import Link from "next/link";
 import {
   BankOutlined,
   DownOutlined,
@@ -9,6 +8,7 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { Avatar, Button, Dropdown, type MenuProps } from "antd";
+import { GuardedLink } from "@/components/navigation/unsaved-navigation-guard";
 import { logoutAction } from "@/lib/auth/actions";
 import { buildDashboardHref, getInitials } from "@/lib/dashboard/navigation";
 import { sanitizeSafeAvatarUrl } from "@/lib/profile/validation";
@@ -56,18 +56,18 @@ export function UserMenu({
       key: "profile",
       icon: <UserOutlined />,
       label: (
-        <Link href={buildDashboardHref("/dashboard/profile", currentClinicId)}>
+        <GuardedLink href={buildDashboardHref("/dashboard/profile", currentClinicId)}>
           My Profile
-        </Link>
+        </GuardedLink>
       ),
     },
     {
       key: "clinic",
       icon: <BankOutlined />,
       label: (
-        <Link href={buildDashboardHref("/dashboard/clinic", currentClinicId)}>
+        <GuardedLink href={buildDashboardHref("/dashboard/clinic", currentClinicId)}>
           Clinic Details
-        </Link>
+        </GuardedLink>
       ),
     },
     { type: "divider" },

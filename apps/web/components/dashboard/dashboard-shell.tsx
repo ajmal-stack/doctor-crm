@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ApartmentOutlined,
@@ -22,6 +21,10 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { Breadcrumb, Button, Drawer, Tooltip } from "antd";
+import {
+  GuardedLink,
+  UnsavedNavigationProvider,
+} from "@/components/navigation/unsaved-navigation-guard";
 import type { ClinicMembershipSummary } from "@/lib/auth/clinic-context";
 import {
   buildDashboardHref,
@@ -101,9 +104,12 @@ export function DashboardShell({
           isCollapsed ? "justify-center px-2" : "justify-between px-4"
         }`}
       >
-        <Link
+        <GuardedLink
           href={buildDashboardHref("/dashboard", clinicId)}
           onClick={isMobile ? () => setMobileDrawerOpen(false) : undefined}
+          onNavigationAttempt={
+            isMobile ? () => setMobileDrawerOpen(false) : undefined
+          }
           className="flex min-w-0 items-center gap-2.5 rounded-lg py-1 text-white focus-visible:outline-white"
         >
           <span
@@ -122,7 +128,7 @@ export function DashboardShell({
               </span>
             </span>
           ) : null}
-        </Link>
+        </GuardedLink>
       </div>
 
       <nav
@@ -190,10 +196,13 @@ export function DashboardShell({
                 const destination = buildDashboardHref(item.href, clinicId);
 
                 const linkNode = (
-                  <Link
+                  <GuardedLink
                     href={destination}
                     aria-current={isActive ? "page" : undefined}
                     onClick={isMobile ? () => setMobileDrawerOpen(false) : undefined}
+                    onNavigationAttempt={
+                      isMobile ? () => setMobileDrawerOpen(false) : undefined
+                    }
                     className={`flex items-center rounded-lg px-2.5 py-2 text-sm transition-colors ${
                       isCollapsed ? "justify-center" : "gap-2.5"
                     } ${
@@ -208,7 +217,7 @@ export function DashboardShell({
                     {!isCollapsed ? (
                       <span className="truncate">{item.label}</span>
                     ) : null}
-                  </Link>
+                  </GuardedLink>
                 );
 
                 return (
@@ -257,7 +266,8 @@ export function DashboardShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-[#f5f7fa] text-slate-900">
+    <UnsavedNavigationProvider>
+      <div className="flex min-h-screen bg-[#f5f7fa] text-slate-900">
       <a href="#dashboard-main-content" className="dc-skip-link">
         Skip to main content
       </a>
@@ -307,12 +317,12 @@ export function DashboardShell({
               <Breadcrumb
                 items={breadcrumbs.map((segment) => ({
                   title: segment.href ? (
-                    <Link
+                    <GuardedLink
                       href={segment.href}
                       className="text-xs font-medium text-slate-500 hover:text-teal-800"
                     >
                       {segment.label}
-                    </Link>
+                    </GuardedLink>
                   ) : (
                     <span className="text-xs font-semibold text-slate-900">
                       {segment.label}
@@ -350,5 +360,6 @@ export function DashboardShell({
         </main>
       </div>
     </div>
+    </UnsavedNavigationProvider>
   );
 }

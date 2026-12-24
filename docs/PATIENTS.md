@@ -122,7 +122,7 @@ Routes integrated inside `DashboardShell` (`Workspace -> Patients` + Dashboard O
 1. Custom SMTP live inbox verification (`wlnguubhwjovjoolnrig`).
 2. Supabase Auth leaked-password protection (`auth_leaked_password_protection`).
 3. Promoting `Content-Security-Policy-Report-Only` to enforced `Content-Security-Policy` after staging custom HTTPS domain soak testing.
-4. Upgrading off Supabase Free tier (`tier_free`) for automated daily backups / PITR and completing an isolated encrypted backup & restore verification test before onboarding live patients.
+4. Automated daily backups / PITR require upgrading off Supabase Free tier (`tier_free`), whereas manual encrypted backup & restore verification testing can be evaluated independently of purchasing a paid Supabase subscription before onboarding live patients.
 5. Privileged multi-session concurrency verification in an authorized staging runner.
 6. Edge/proxy `?token=` log redaction (`/invite/accept`) and edge WAF throttling for public/SSR endpoints.
 7. Formal DPDP Act (2023) / ABDM legal & clinical retention governance review prior to live patient rollout.

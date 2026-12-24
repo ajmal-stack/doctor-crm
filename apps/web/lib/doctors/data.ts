@@ -45,6 +45,7 @@ export interface ClinicDoctorDirectoryItem {
   avatarUrl: string | null;
   consultationFee: number;
   appointmentDuration: number;
+  scheduleVersion: number;
   currency: string;
   onlineBookingEnabled: boolean;
   createdAt: string;
@@ -71,6 +72,7 @@ function mapClinicDoctorRow(
     avatarUrl: row.avatar_url,
     consultationFee: Number(row.consultation_fee),
     appointmentDuration: row.appointment_duration,
+    scheduleVersion: row.schedule_version,
     currency: row.currency,
     onlineBookingEnabled: row.online_booking_enabled,
     createdAt: row.created_at,

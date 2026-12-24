@@ -29,6 +29,7 @@ export interface DoctorActionResult<T = undefined> {
     | "FORBIDDEN"
     | "VALIDATION_ERROR"
     | "CONFLICT"
+    | "STALE_WRITE"
     | "INVALID_STATE"
     | "PROFILE_REQUIRED"
     | "NOT_FOUND"
@@ -64,14 +65,28 @@ function mapDoctorRpcFailure<T>(
       return { ok: false, code: "FORBIDDEN", message: baseMessage };
     case "CONFLICT":
       return { ok: false, code: "CONFLICT", message: baseMessage };
+    case "STALE_WRITE":
+      return {
+        ok: false,
+        code: "STALE_WRITE",
+        message: failure.message ?? baseMessage,
+      };
     case "PROFILE_REQUIRED":
       return { ok: false, code: "PROFILE_REQUIRED", message: baseMessage };
     case "INVALID_STATE":
-      return { ok: false, code: "INVALID_STATE", message: baseMessage };
+      return {
+        ok: false,
+        code: "INVALID_STATE",
+        message: failure.message ?? baseMessage,
+      };
     case "NOT_FOUND":
       return { ok: false, code: "NOT_FOUND", message: baseMessage };
     case "VALIDATION_ERROR":
-      return { ok: false, code: "VALIDATION_ERROR", message: baseMessage };
+      return {
+        ok: false,
+        code: "VALIDATION_ERROR",
+        message: failure.message ?? baseMessage,
+      };
     default:
       return {
         ok: false,
@@ -85,9 +100,11 @@ function revalidateDoctorPaths(clinicDoctorId?: string): void {
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/doctors");
   revalidatePath("/dashboard/doctors/new");
+  revalidatePath("/dashboard/schedules");
   if (clinicDoctorId && isValidUuid(clinicDoctorId)) {
     revalidatePath(`/dashboard/doctors/${clinicDoctorId}`);
     revalidatePath(`/dashboard/doctors/${clinicDoctorId}/edit`);
+    revalidatePath(`/dashboard/schedules/${clinicDoctorId}`);
   }
 }
 
@@ -367,7 +384,7 @@ export async function associateDoctorWithClinicAction(
 
 export async function updateClinicDoctorSettingsAction(
   input: ClinicDoctorSettingsInput
-): Promise<DoctorActionResult<{ id: string }>> {
+): Promise<DoctorActionResult<{ id: string; scheduleVersion: number }>> {
   const { user } = await getCurrentUser();
   if (!user) {
     return {
@@ -434,10 +451,15 @@ export async function updateClinicDoctorSettingsAction(
       p_consultation_fee: validated.data.consultationFee,
       p_appointment_duration: validated.data.appointmentDuration,
       p_online_booking_enabled: false,
+      p_expected_schedule_version:
+        validated.data.expectedScheduleVersion ?? undefined,
     }
   );
 
-  const envelope = parseRpcEnvelope<{ id: string }>(data, error);
+  const envelope = parseRpcEnvelope<{ id: string; schedule_version: number }>(
+    data,
+    error
+  );
   if (!envelope.ok) {
     return mapDoctorRpcFailure(
       envelope,
@@ -449,7 +471,10 @@ export async function updateClinicDoctorSettingsAction(
   return {
     ok: true,
     message: envelope.message,
-    data: { id: envelope.data.id },
+    data: {
+      id: envelope.data.id,
+      scheduleVersion: envelope.data.schedule_version,
+    },
   };
 }
 

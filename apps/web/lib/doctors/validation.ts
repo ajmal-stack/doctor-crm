@@ -41,6 +41,7 @@ export interface ClinicDoctorSettingsInput {
   consultationFee: number | string;
   appointmentDuration: number | string;
   onlineBookingEnabled?: boolean;
+  expectedScheduleVersion?: number | null;
 }
 
 export type DoctorValidationResult<T> =
@@ -323,6 +324,7 @@ export function validateClinicDoctorSettingsInput(
   consultationFee: number;
   appointmentDuration: DoctorDurationOption;
   onlineBookingEnabled: false;
+  expectedScheduleVersion: number | null;
 }> {
   const fieldErrors: Record<string, string> = {};
 
@@ -350,6 +352,19 @@ export function validateClinicDoctorSettingsInput(
       "Online booking remains disabled during the current MVP phase.";
   }
 
+  let normalizedExpectedVersion: number | null = null;
+  if (
+    input.expectedScheduleVersion !== undefined &&
+    input.expectedScheduleVersion !== null
+  ) {
+    const ver = Number(input.expectedScheduleVersion);
+    if (!Number.isInteger(ver) || ver < 1) {
+      fieldErrors.expectedScheduleVersion = "Invalid schedule version.";
+    } else {
+      normalizedExpectedVersion = ver;
+    }
+  }
+
   if (Object.keys(fieldErrors).length > 0 || !feeResult.ok || !durationResult.ok) {
     return {
       ok: false,
@@ -366,6 +381,7 @@ export function validateClinicDoctorSettingsInput(
       consultationFee: feeResult.value,
       appointmentDuration: durationResult.value,
       onlineBookingEnabled: false,
+      expectedScheduleVersion: normalizedExpectedVersion,
     },
   };
 }

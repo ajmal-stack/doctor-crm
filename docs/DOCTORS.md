@@ -32,8 +32,8 @@ This document details the architecture, PostgreSQL schema, authorization boundar
   - Columns: `id`, `user_id` (`NOT NULL UNIQUE` → `profiles.id` `ON DELETE RESTRICT`), `professional_name` (2–120), `specialization` (2–120), `qualifications` (2–240), `registration_number` (uppercase/no-whitespace alphanumeric/`/`/`-` 3–64, nullable), `registration_council` (2–120, nullable), `years_of_experience` (`0..80`, nullable), `bio` (1–1500 excluding unsafe control chars, nullable), `created_at`, `updated_at`.
   - `doctor_profiles_reg_pair_check`: ensures `registration_number` and `registration_council` are either both provided or both `NULL`.
   - `doctor_profiles_reg_lookup_idx`: **non-unique** partial index on `(lower(registration_council), registration_number)` allowing self-reported unverified entries without registration collisions locking out genuine practitioners.
-- **`public.clinic_doctors`:**
-  - Columns: `id`, `clinic_id`, `doctor_profile_id`, `clinic_member_id`, `user_id`, `consultation_fee numeric(10,2)`, `appointment_duration integer`, `online_booking_enabled boolean`, `status public.clinic_doctor_status`, `created_at`, `updated_at`.
+  - **`public.clinic_doctors`:**
+    - Columns: `id`, `clinic_id`, `doctor_profile_id`, `clinic_member_id`, `user_id`, `consultation_fee numeric(10,2)`, `appointment_duration integer`, `schedule_version integer` *(added in Phase 3.3 `20261224143211`)*, `online_booking_enabled boolean`, `status public.clinic_doctor_status`, `created_at`, `updated_at`.
   - Composite Foreign Keys (`ON DELETE RESTRICT`):
     - `clinic_doctors_doctor_user_fkey`: `(doctor_profile_id, user_id) REFERENCES public.doctor_profiles(id, user_id)`
     - `clinic_doctors_member_composite_fkey`: `(clinic_id, user_id, clinic_member_id) REFERENCES public.clinic_members(clinic_id, user_id, id)`
@@ -61,7 +61,10 @@ Registration numbers and medical councils are displayed permanently with `"Self-
   - Role demotion out of `('owner', 'doctor')` forces `clinic_doctors.status -> 'inactive'` (`reason: member_role_ineligible`).
   - Membership `status -> 'suspended'` suspends active `clinic_doctors` (`reason: member_suspended`).
   - **No Automatic Reactivation:** Reactivating a suspended member or promoting a member back to `doctor`/`owner` intentionally leaves `clinic_doctors.status` suspended/inactive until a clinic owner explicitly invokes `update_clinic_doctor_status(..., 'active')` while all eligibility preconditions hold (without creating duplicate `clinic_doctors` rows).
-- **Monotonic Lock Order:** Mutation RPCs follow Phase 2.4's hierarchy (`clinics FOR SHARE` → advisory lock `'clinic_doctors:' || clinic_id || ':' || target_id` → `clinic_members FOR SHARE` → `doctor_profiles`/`clinic_doctors FOR UPDATE`) preventing deadlocks across concurrent staff status, role, and doctor updates.
+- **`clinic_doctors` Configuration & Revision Synchronization (Phase 3.3 Update):**
+  - `get_clinic_doctors` and `get_clinic_doctor_details` expose `schedule_version` (`integer >= 1`) cleanly to directory, detail, edit, and scheduling workspaces.
+  - `update_clinic_doctor_settings` accepts `p_expected_schedule_version integer DEFAULT NULL` (hardened in `20261224192111`): modifying `appointment_duration` strictly requires a non-null matching `p_expected_schedule_version` (`HTTP 400 VALIDATION_ERROR` when omitted or `NULL`; `HTTP 409 STALE_WRITE` when mismatched) and increments `schedule_version` once. Non-duration updates (`consultation_fee`, `online_booking_enabled`) preserve `schedule_version`, remain backward compatible when `p_expected_schedule_version` is omitted/`NULL`, and still return `HTTP 409 STALE_WRITE` if a mismatched version is supplied. Caller + target `clinic_members` are locked deterministically by `id` (`ORDER BY cm.id FOR SHARE`) before `clinic_doctors FOR UPDATE`, and `/dashboard/schedules` paths are revalidated.
+- `/dashboard/doctors/[doctorId]` now provides direct role-scoped **Manage Schedule** (Owner/Manager) and **View Schedule** (active Receptionist or own active Doctor) navigation to `/dashboard/schedules/[doctorId]`. See [`docs/SCHEDULES.md`](./SCHEDULES.md).
 
 ---
 
@@ -118,6 +121,6 @@ All routes live inside `DashboardShell` under `/dashboard/doctors` (`Workspace` 
 1. Custom SMTP real inbox delivery verification (`wlnguubhwjovjoolnrig`).
 2. Supabase Auth leaked-password protection (`auth_leaked_password_protection`).
 3. Promoting `Content-Security-Policy-Report-Only` to enforced `Content-Security-Policy` after custom HTTPS staging soak testing.
-4. Automated backups/PITR (Supabase Pro upgrade) & isolated restore verification test.
+4. Automated backups/PITR require a paid Supabase Pro upgrade, whereas manual encrypted backup and restore verification testing can be evaluated independently of purchasing a paid Supabase subscription..
 5. Privileged multi-session concurrency tests in an authorized staging runner.
 6. Edge/proxy query-parameter token redaction (`/invite/accept`) and edge rate limiting for read routes.

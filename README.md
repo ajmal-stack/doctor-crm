@@ -6,7 +6,7 @@ Multi-tenant healthcare SaaS application designed initially for single-doctor cl
 
 ## Architecture Overview
 
-- **Multi-Tenant Isolation:** Tenant data is anchored to `public.clinics` and `public.clinic_members` (`10` public application tables + `2` private infrastructure tables in `private`), with RLS enabled across all `12` tables (`private` schema is not exposed via Supabase Data API).
+- **Multi-Tenant Isolation:** Tenant data is anchored to `public.clinics` and `public.clinic_members` (`12` public application tables + `2` private infrastructure tables in `private`), with RLS enabled across all `14` tables (`private` schema is not exposed via Supabase Data API).
 - **Database-First Security Boundaries:** Direct client table mutations are revoked across core application tables (except column-scoped personal profile updates on `public.profiles`), and patient access runs strictly through `public.*` `SECURITY INVOKER` wrappers backed by `private.*` `SECURITY DEFINER` cores with `SET search_path = ''`.
 - **Fail-Closed SSR & Proxy Session Management:** Next.js 16 App Router Server Components + Server Actions validate verified Supabase Auth sessions, active clinic memberships, permissions, origin rules, `no-store` cache headers, `Referrer-Policy: no-referrer`, and per-request nonce `Content-Security-Policy-Report-Only`.
 
@@ -40,7 +40,7 @@ Multi-tenant healthcare SaaS application designed initially for single-doctor cl
 ├── docs/                            # Architecture, RBAC, security, QA, and module documentation
 ├── supabase/
 │   ├── config.jsonc                 # Local Supabase CLI project config (project_id: CRM_HeathTech)
-│   └── migrations/                  # Incremental timestamped PostgreSQL migrations (18 applied)
+│   └── migrations/                  # Incremental timestamped PostgreSQL migrations (20 applied)
 ├── package.json
 └── turbo.json
 ```
@@ -99,8 +99,9 @@ npm run dev
 - **Phase 2 — SaaS Foundation (2.1 Database – 2.7 Integration QA):** Complete for development
 - **Phase 3 — Core Clinic CRM:**
   - `3.1 Doctor Profile Management`: Complete
-  - `3.2 Patient Management`: Complete *(pending final commit/sign-off on branch)*
-  - `3.3 Doctor Availability & Scheduling` through `3.8`: Pending
+  - `3.2 Patient Management`: Complete
+  - `3.3 Doctor Availability & Scheduling`: Complete
+  - `3.4 Appointment Management` through `3.8`: Pending
 - **Phases 4–8 (Queue/TV, Offline Sync, Billing, Expansion, HealthTech Integrations):** Planned
 
 ---
@@ -115,6 +116,7 @@ npm run dev
 - [`docs/DASHBOARD.md`](./docs/DASHBOARD.md) — Ant Design 6 / Navy-Teal design system, `DashboardShell` & workspace navigation
 - [`docs/DOCTORS.md`](./docs/DOCTORS.md) — Self-service `doctor_profiles`, clinic associations & role synchronization
 - [`docs/PATIENTS.md`](./docs/PATIENTS.md) — Clinic-scoped `patients`, `PAT-XXXXXX` counter, PII masking & concurrency
+- [`docs/SCHEDULES.md`](./docs/SCHEDULES.md) — GiST availability constraints, whole-date overrides, slot engine & versioning
 - [`docs/FOUNDATION-QA.md`](./docs/FOUNDATION-QA.md) — Phase 1–2 historical QA sign-off report (December 23, 2026 baseline)
 
 ---
@@ -125,7 +127,7 @@ Development and staging milestones are active; production rollout with real clin
 
 1. Custom SMTP (`Resend`) sender domain DNS verification and live inbox E2E testing (`verify-email` / `reset-password`).
 2. Enabling Supabase Auth Leaked-Password Protection (`auth_leaked_password_protection`).
-3. Upgrading off Supabase Free (`tier_free`) to Pro + PITR and passing an isolated encrypted backup & restore drill.
+3. Upgrading off Supabase Free (`tier_free`) for automated daily backups/PITR; manual encrypted backup and restore verification testing can be evaluated independently of purchasing a paid Supabase subscription before production launch.
 4. Promoting `Content-Security-Policy-Report-Only` to enforced `Content-Security-Policy` after staging HTTPS domain soak validation.
 5. Configuring edge/WAF burst throttling and ingress `?token=` log redaction on `/invite/accept`.
 6. Running privileged multi-session DB concurrency verification in an authorized staging environment.

@@ -8,6 +8,7 @@ import {
   SwapOutlined,
 } from "@ant-design/icons";
 import { Button, Dropdown, type MenuProps } from "antd";
+import { useUnsavedNavigation } from "@/components/navigation/unsaved-navigation-guard";
 import type { ClinicMembershipSummary } from "@/lib/auth/clinic-context";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import {
@@ -30,6 +31,7 @@ export function ClinicSwitcher({
   currentPath: string;
 }) {
   const router = useRouter();
+  const { requestNavigation } = useUnsavedNavigation();
   const hasMultipleClinics = memberships.length > 1;
 
   if (!hasMultipleClinics) {
@@ -82,8 +84,20 @@ export function ClinicSwitcher({
           currentPath.startsWith("/dashboard/staff") && !canAccessStaffOnTarget
             ? "/dashboard"
             : currentPath;
-        router.push(buildDashboardHref(destinationPath, membership.clinic_id));
-        router.refresh();
+        const targetHref = buildDashboardHref(
+          destinationPath,
+          membership.clinic_id
+        );
+        requestNavigation(
+          () => {
+            router.push(targetHref);
+            router.refresh();
+          },
+          {
+            title: "Unsaved Changes Before Switching Clinics",
+            message: `You have unsaved changes in the current workspace. Switching to ${clinicName} will discard them.`,
+          }
+        );
       },
     };
   });

@@ -48,6 +48,26 @@ import {
   validatePatientInput,
 } from "@/lib/patients/validation";
 import {
+  addClinicCalendarDays,
+  computeRemainingWindowsAfterBlock,
+  getClinicCalendarToday,
+  getClinicWeekday,
+  isValidIsoDate,
+  parseScheduleTimeToMinutes,
+  validateDateRangeQuery,
+  validateDateScheduleReplacementInput,
+  validateTimeWindowsList,
+  validateWeeklyScheduleInput,
+} from "@/lib/schedules/validation";
+import { createScopedAsyncCoordinator } from "@/lib/schedules/async-guard";
+import {
+  getPrimaryUnsavedPrompt,
+  removeUnsavedGuard,
+  shouldInterceptPrimaryLinkClick,
+  type UnsavedGuardEntry,
+  upsertUnsavedGuard,
+} from "@/lib/navigation/unsaved-guard";
+import {
   hasClinicPermission,
   hasPlatformPermission,
   isInvitableClinicRole,
@@ -339,6 +359,16 @@ describe("Role-based dashboard navigation", () => {
       "Register Patient"
     );
     assert.equal(getDashboardBreadcrumbs("/dashboard/doctors", "c1").at(-1)?.label, "Doctors");
+    assert.equal(getActiveNavKey("/dashboard/schedules"), "schedules");
+    assert.equal(
+      getActiveNavKey("/dashboard/schedules/148ab189-cb18-477f-be56-5ca31ebc3770"),
+      "schedules"
+    );
+    assert.equal(getDashboardBreadcrumbs("/dashboard/schedules", "c1").at(-1)?.label, "Schedules");
+    assert.equal(
+      getDashboardBreadcrumbs("/dashboard/schedules/doc-1", "c1").at(-1)?.label,
+      "Doctor Schedule"
+    );
     assert.equal(
       getDashboardBreadcrumbs("/dashboard/doctors/new", "c1").at(-1)?.label,
       "Add or Associate Doctor"
@@ -513,5 +543,334 @@ describe("Phase 3.2 patient management RBAC and validation", () => {
     if (!hintRateErr.ok) {
       assert.equal(hintRateErr.retryAfterSeconds, 45);
     }
+  });
+});
+
+describe("Phase 3.3 doctor availability & scheduling RBAC and validation", () => {
+  it("enforces owner/manager write and doctor/receptionist read-only scheduling permissions", () => {
+    for (const role of ["owner", "manager"] as const) {
+      assert.equal(hasClinicPermission(role, "schedules.view"), true);
+      assert.equal(hasClinicPermission(role, "schedules.slots.view"), true);
+      assert.equal(hasClinicPermission(role, "schedules.manage"), true);
+      assert.equal(hasClinicPermission(role, "schedules.exceptions.manage"), true);
+    }
+
+    for (const role of ["doctor", "receptionist"] as const) {
+      assert.equal(hasClinicPermission(role, "schedules.view"), true);
+      assert.equal(hasClinicPermission(role, "schedules.slots.view"), true);
+      assert.equal(hasClinicPermission(role, "schedules.manage"), false);
+      assert.equal(hasClinicPermission(role, "schedules.exceptions.manage"), false);
+    }
+  });
+
+  it("validates whole-minute times, 24:00 end boundary, adjacent shifts, and rejects overlaps/seconds/overnight", () => {
+    assert.deepEqual(parseScheduleTimeToMinutes("00:00", false), {
+      ok: true,
+      minutes: 0,
+      normalized: "00:00",
+    });
+    assert.deepEqual(parseScheduleTimeToMinutes("24:00", true), {
+      ok: true,
+      minutes: 1440,
+      normalized: "24:00",
+    });
+    assert.equal(parseScheduleTimeToMinutes("24:00", false).ok, false);
+    assert.equal(parseScheduleTimeToMinutes("09:00:30", false).ok, false);
+    assert.equal(parseScheduleTimeToMinutes("09:00:00.5", true).ok, false);
+
+    // Adjacent windows [09:00,13:00) and [13:00,17:00) allowed; 24:00 end allowed
+    const adjacentOk = validateTimeWindowsList([
+      { startTime: "09:00", endTime: "13:00" },
+      { startTime: "13:00", endTime: "17:00" },
+      { startTime: "22:00", endTime: "24:00" },
+    ]);
+    assert.equal(adjacentOk.ok, true);
+
+    // Overnight & overlapping rejected
+    assert.equal(
+      validateTimeWindowsList([{ startTime: "22:00", endTime: "06:00" }]).ok,
+      false
+    );
+    assert.equal(
+      validateTimeWindowsList([
+        { startTime: "09:00", endTime: "13:00" },
+        { startTime: "12:30", endTime: "15:00" },
+      ]).ok,
+      false
+    );
+
+    const clinicId = "148ab189-cb18-477f-be56-5ca31ebc3770";
+    const docId = "248ab189-cb18-477f-be56-5ca31ebc3770";
+    const weeklyOk = validateWeeklyScheduleInput({
+      clinicId,
+      clinicDoctorId: docId,
+      expectedScheduleVersion: 1,
+      intervals: [
+        { dayOfWeek: 1, startTime: "09:00", endTime: "13:00" },
+        { dayOfWeek: 1, startTime: "16:00", endTime: "19:00" },
+      ],
+    });
+    assert.equal(weeklyOk.ok, true);
+  });
+
+  it("handles clinic-local calendar calculations, partial-day leave conversion, and date exception invariants", () => {
+    // UTC midnight edge: 2026-12-24T20:00:00Z is already 2026-12-25 in Asia/Kolkata (+05:30)
+    const istToday = getClinicCalendarToday(
+      "Asia/Kolkata",
+      new Date("2026-12-24T20:00:00.000Z")
+    );
+    assert.equal(istToday, "2026-12-25");
+    assert.equal(getClinicWeekday("2026-12-25"), 5); // Friday
+    assert.equal(addClinicCalendarDays("2026-12-25", 1), "2026-12-26");
+    // Partial typing / invalid calendar dates must safely fail validation without throwing
+    assert.equal(isValidIsoDate("0002-12-28"), false);
+    assert.equal(isValidIsoDate("2026-02-30"), false);
+
+    // Partial leave conversion trims overlapping morning shift while keeping evening shift
+    const trimmed = computeRemainingWindowsAfterBlock(
+      [
+        { startTime: "09:00", endTime: "13:00" },
+        { startTime: "16:00", endTime: "19:00" },
+      ],
+      "11:00",
+      "12:00"
+    );
+    assert.equal(trimmed.ok, true);
+    if (trimmed.ok) {
+      assert.deepEqual(trimmed.windows, [
+        { startTime: "09:00", endTime: "11:00" },
+        { startTime: "12:00", endTime: "13:00" },
+        { startTime: "16:00", endTime: "19:00" },
+      ]);
+    }
+
+    const clinicId = "148ab189-cb18-477f-be56-5ca31ebc3770";
+    const docId = "248ab189-cb18-477f-be56-5ca31ebc3770";
+    const realToday = getClinicCalendarToday("Asia/Kolkata");
+    const tomorrow = addClinicCalendarDays(realToday, 1);
+    const yesterday = addClinicCalendarDays(realToday, -1);
+
+    // Rejects past date and empty custom_windows
+    assert.equal(
+      validateDateScheduleReplacementInput({
+        clinicId,
+        clinicDoctorId: docId,
+        exceptionDate: yesterday,
+        expectedScheduleVersion: 1,
+        mode: "full_day_off",
+        reasonCategory: "doctor_leave",
+        windows: [],
+      }).ok,
+      false
+    );
+    assert.equal(
+      validateDateScheduleReplacementInput({
+        clinicId,
+        clinicDoctorId: docId,
+        exceptionDate: tomorrow,
+        expectedScheduleVersion: 1,
+        mode: "custom_windows",
+        reasonCategory: "partial_leave",
+        windows: [],
+      }).ok,
+      false
+    );
+    // Explicit use_weekly_schedule accepted
+    assert.equal(
+      validateDateScheduleReplacementInput({
+        clinicId,
+        clinicDoctorId: docId,
+        exceptionDate: tomorrow,
+        expectedScheduleVersion: 1,
+        mode: "use_weekly_schedule",
+        reasonCategory: null,
+        windows: [],
+      }).ok,
+      true
+    );
+
+    // Query span > 31 days or preview horizon > 90 days rejected
+    assert.equal(
+      validateDateRangeQuery({
+        startDate: realToday,
+        endDate: addClinicCalendarDays(realToday, 31),
+        mode: "slots",
+      }).ok,
+      false
+    );
+    assert.equal(
+      validateDateRangeQuery({
+        startDate: addClinicCalendarDays(realToday, 80),
+        endDate: addClinicCalendarDays(realToday, 91),
+        mode: "slots",
+      }).ok,
+      false
+    );
+  });
+});
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("Phase 3.3 delayed response and race protection (deferred promises)", () => {
+  it("ignores older slot date-range responses resolving out of order after newer selection", async () => {
+    const coordinator = createScopedAsyncCoordinator("clinic-a", "doc-1");
+    let visibleSlotRange = "initial";
+
+    const slow31Days = createDeferred<string>();
+    const fastToday = createDeferred<string>();
+
+    const startRangeFetch = async (
+      rangeLabel: string,
+      deferredPromise: Promise<string>
+    ) => {
+      const ticket = coordinator.begin("slots");
+      const result = await deferredPromise;
+      if (coordinator.isCurrent(ticket)) {
+        visibleSlotRange = `${rangeLabel}:${result}`;
+      }
+    };
+
+    const req1 = startRangeFetch("31d", slow31Days.promise);
+    const req2 = startRangeFetch("1d", fastToday.promise);
+
+    // Request 2 resolves first
+    fastToday.resolve("2026-12-25");
+    await req2;
+    assert.equal(visibleSlotRange, "1d:2026-12-25");
+
+    // Delayed Request 1 resolves later -> must NOT overwrite 1d state
+    slow31Days.resolve("2026-12-25..2027-01-24");
+    await req1;
+    assert.equal(visibleSlotRange, "1d:2026-12-25");
+  });
+
+  it("ignores delayed responses resolving after doctor switching, clinic switching, and unmount", async () => {
+    const coordinator = createScopedAsyncCoordinator("clinic-a", "doc-1");
+    let visibleOwnerState = "clinic-a:doc-1:clean";
+
+    // Doctor switch race
+    const slowDoc1 = createDeferred<string>();
+    const tDoc1 = coordinator.begin("slots");
+    const doc1Promise = slowDoc1.promise.then((payload) => {
+      if (coordinator.isCurrent(tDoc1)) {
+        visibleOwnerState = payload;
+      }
+    });
+
+    coordinator.setScope("clinic-a", "doc-2");
+    visibleOwnerState = "clinic-a:doc-2:loaded";
+    slowDoc1.resolve("clinic-a:doc-1:stale");
+    await doc1Promise;
+    assert.equal(visibleOwnerState, "clinic-a:doc-2:loaded");
+
+    // Clinic switch race
+    const slowClinicA = createDeferred<string>();
+    const tClinicA = coordinator.begin("exceptions");
+    const clinicAPromise = slowClinicA.promise.then((payload) => {
+      if (coordinator.isCurrent(tClinicA)) {
+        visibleOwnerState = payload;
+      }
+    });
+
+    coordinator.setScope("clinic-b", "doc-9");
+    visibleOwnerState = "clinic-b:doc-9:loaded";
+    slowClinicA.resolve("clinic-a:doc-2:stale");
+    await clinicAPromise;
+    assert.equal(visibleOwnerState, "clinic-b:doc-9:loaded");
+
+    // Unmount cancellation race
+    const inFlightBeforeUnmount = createDeferred<string>();
+    const scopeBeforeUnmount = coordinator.getScope();
+    const ticketBeforeUnmount = coordinator.begin("slots");
+    const unmountPromise = inFlightBeforeUnmount.promise.then((payload) => {
+      if (
+        coordinator.isScopeCurrent(scopeBeforeUnmount) &&
+        coordinator.isCurrent(ticketBeforeUnmount)
+      ) {
+        visibleOwnerState = payload;
+      }
+    });
+
+    coordinator.dispose();
+    inFlightBeforeUnmount.resolve("post-unmount-mutation");
+    await unmountPromise;
+    assert.equal(visibleOwnerState, "clinic-b:doc-9:loaded");
+  });
+});
+
+describe("Reusable unsaved navigation guard registry", () => {
+  it("tracks multiple dirty editors, cleans up on discard/unmount, and respects modifier link clicks", () => {
+    let guards: ReadonlyMap<string, UnsavedGuardEntry> = new Map();
+
+    guards = upsertUnsavedGuard(guards, {
+      id: "weekly-editor",
+      title: "Unsaved Schedule Changes",
+      message: "Weekly schedule edits are unsaved.",
+    });
+    guards = upsertUnsavedGuard(guards, {
+      id: "exceptions-editor",
+      title: "Unsaved Schedule Changes",
+      message: "Date override edits are unsaved.",
+    });
+    assert.equal(guards.size, 2);
+    assert.equal(
+      getPrimaryUnsavedPrompt(guards).message,
+      "Weekly schedule edits are unsaved."
+    );
+
+    // Clearing one editor keeps remaining dirty guard active
+    guards = removeUnsavedGuard(guards, "weekly-editor");
+    assert.equal(guards.size, 1);
+    assert.equal(
+      getPrimaryUnsavedPrompt(guards).message,
+      "Date override edits are unsaved."
+    );
+
+    // Removing on unmount leaves zero guards cleanly
+    guards = removeUnsavedGuard(guards, "exceptions-editor");
+    assert.equal(guards.size, 0);
+
+    // Primary click intercepted; modifier/middle clicks bypass interception cleanly
+    assert.equal(
+      shouldInterceptPrimaryLinkClick({
+        defaultPrevented: false,
+        button: 0,
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      }),
+      true
+    );
+    assert.equal(
+      shouldInterceptPrimaryLinkClick({
+        defaultPrevented: false,
+        button: 0,
+        metaKey: true,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      }),
+      false
+    );
+    assert.equal(
+      shouldInterceptPrimaryLinkClick({
+        defaultPrevented: false,
+        button: 1,
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      }),
+      false
+    );
   });
 });

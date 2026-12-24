@@ -53,6 +53,8 @@ erDiagram
   CLINICS ||--o{ CLINIC_DOCTORS : "1:N (clinic_id)"
   DOCTOR_PROFILES ||--o{ CLINIC_DOCTORS : "1:N (doctor_profile_id, user_id)"
   CLINIC_MEMBERS ||--o| CLINIC_DOCTORS : "1:0..1 (clinic_id, user_id, clinic_member_id)"
+  CLINIC_DOCTORS ||--o{ DOCTOR_WEEKLY_AVAILABILITY : "1:N (clinic_id, clinic_doctor_id)"
+  CLINIC_DOCTORS ||--o{ DOCTOR_SCHEDULE_EXCEPTIONS : "1:N (clinic_id, clinic_doctor_id)"
   CLINICS ||--o| PRIVATE_CLINIC_PATIENT_COUNTERS : "1:0..1 (clinic_id)"
   CLINICS ||--o{ PATIENTS : "1:N (clinic_id)"
   PROFILES ||--o{ PATIENTS : "created (RESTRICT), updated/archived (SET NULL)"
@@ -158,8 +160,41 @@ erDiagram
     uuid user_id FK
     numeric consultation_fee
     integer appointment_duration
+    integer schedule_version
     boolean online_booking_enabled
     clinic_doctor_status status
+    timestamptz created_at
+    timestamptz updated_at
+  }
+
+  DOCTOR_WEEKLY_AVAILABILITY {
+    uuid id PK
+    uuid clinic_id FK
+    uuid clinic_doctor_id FK
+    smallint day_of_week
+    time start_time
+    time end_time
+    integer start_minute
+    integer end_minute
+    uuid created_by FK
+    uuid updated_by FK
+    timestamptz created_at
+    timestamptz updated_at
+  }
+
+  DOCTOR_SCHEDULE_EXCEPTIONS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid clinic_doctor_id FK
+    date exception_date
+    schedule_exception_type exception_type
+    schedule_exception_reason reason_category
+    time start_time
+    time end_time
+    integer effective_start_minute
+    integer effective_end_minute
+    uuid created_by FK
+    uuid updated_by FK
     timestamptz created_at
     timestamptz updated_at
   }
@@ -221,6 +256,8 @@ erDiagram
 | `public.patient_status` | `active`, `archived` | `patients.status` |
 | `public.patient_gender` | `male`, `female`, `other`, `prefer_not_to_say` | `patients.gender` |
 | `public.patient_contact_relation` | `parent`, `spouse`, `child`, `sibling`, `guardian`, `other` | `patients.emergency_contact_relation` |
+| `public.schedule_exception_type` | `full_day_off`, `custom_window` | `doctor_schedule_exceptions.exception_type` |
+| `public.schedule_exception_reason` | `doctor_leave`, `clinic_holiday`, `partial_leave`, `extra_hours`, `schedule_override` | `doctor_schedule_exceptions.reason_category` |
 
 ---
 
@@ -359,6 +396,7 @@ Tenant-scoped association linking a clinic, `clinic_members`, and `doctor_profil
 | `user_id` | `uuid` | `NO` | — | Denormalized anchor for composite FKs (`clinic_doctors_user_id_idx`) |
 | `consultation_fee` | `numeric(10,2)` | `NO` | `0.00` | Finite 2-decimal `0.00..1000000.00` |
 | `appointment_duration` | `integer` | `NO` | `15` | MVP `IN (10, 15, 20, 30)` |
+| `schedule_version` | `integer` | `NO` | `1` | Authoritative schedule revision (`>= 1`, bumped by schedule/exception/duration writes) |
 | `online_booking_enabled` | `boolean` | `NO` | `false` | MVP locked `false` |
 | `status` | `public.clinic_doctor_status` | `NO` | `'active'` | Lifecycle synchronized with `clinic_members` via `sync_clinic_doctor_on_member_change` |
 | `created_at` | `timestamptz` | `NO` | `now()` | Creation timestamp |
@@ -393,7 +431,10 @@ Strictly clinic-scoped patient demographics (`RPC-only` access: all direct table
 | `created_at` | `timestamptz` | `NO` | `now()` | Immutable creation timestamp |
 | `updated_at` | `timestamptz` | `NO` | `now()` | Maintained by `set_patients_updated_at` |
 
-### 11. `private.clinic_patient_counters` (Private Infrastructure Table)
+### 11. `public.doctor_weekly_availability` & `public.doctor_schedule_exceptions`
+RPC-only practitioner availability and whole-date replacement exception tables anchored to `public.clinic_doctors (clinic_id, id)` (`ON DELETE RESTRICT`). Uses `extensions.btree_gist` half-open `[start_minute, end_minute)` `int4range` exclusion constraints (`doctor_weekly_availability_no_overlap` and `doctor_schedule_exceptions_no_overlap`) supporting `[0, 1440)` and rejecting seconds/fractional/overnight/contradictory entries. See [`docs/SCHEDULES.md`](./SCHEDULES.md) for full column, constraint, and generated-column specifications.
+
+### 12. `private.clinic_patient_counters` (Private Infrastructure Table)
 Internal per-clinic sequence table allocation backing `private.next_patient_code(uuid)`. RLS is enabled with `clinic_patient_counters_deny_all`; `PUBLIC`, `anon`, and `authenticated` have zero grants.
 
 | Column | Type | Nullable | Default | Constraints / Notes |
@@ -402,7 +443,7 @@ Internal per-clinic sequence table allocation backing `private.next_patient_code
 | `last_value` | `bigint` | `NO` | `0` | Monotonic counter `0..9999999999` (`54000` exhaustion guard) |
 | `updated_at` | `timestamptz` | `NO` | `now()` | Last allocation time |
 
-### 12. `private.rate_limits` (Private Infrastructure Table)
+### 13. `private.rate_limits` (Private Infrastructure Table)
 Internal fixed-window RPC throttling table backing `private.consume_rate_limit(text, text)` and `private.cleanup_expired_rate_limits(interval, integer)`. RLS is enabled with restrictive policy `rate_limits_deny_anon_authenticated` (`anon`, `authenticated`); `PUBLIC`, `anon`, and `authenticated` hold zero grants (`postgres`/`service_role` only).
 
 | Column | Type | Nullable | Default | Constraints / Notes |
@@ -472,6 +513,12 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 | `patients` | `patients_created_by_idx` | `(created_by)` | FK index |
 | `patients` | `patients_updated_by_idx` | `(updated_by) WHERE updated_by IS NOT NULL` | Partial FK index |
 | `patients` | `patients_archived_by_idx` | `(archived_by) WHERE archived_by IS NOT NULL` | Partial FK index |
+| `doctor_weekly_availability` | `doctor_weekly_availability_no_overlap` | `EXCLUDE USING gist (clinic_doctor_id, day_of_week, int4range(start_minute, end_minute, '[)'))` | Declarative overlap prevention (`23P01`) |
+| `doctor_weekly_availability` | `idx_doctor_weekly_availability_lookup` | `(clinic_id, clinic_doctor_id, day_of_week, start_minute)` | Ordered clinic-scoped weekday reads & FK covering |
+| `doctor_weekly_availability` | `idx_doctor_weekly_availability_created_by` / `_updated_by` | `(created_by)` / `(updated_by) WHERE updated_by IS NOT NULL` | Actor FK covering indexes |
+| `doctor_schedule_exceptions` | `doctor_schedule_exceptions_no_overlap` | `EXCLUDE USING gist (clinic_doctor_id, exception_date, int4range(effective_start_minute, effective_end_minute, '[)'))` | Prevents `full_day_off` vs `custom_window` conflicts & window overlaps (`23P01`) |
+| `doctor_schedule_exceptions` | `idx_doctor_schedule_exceptions_lookup` | `(clinic_id, clinic_doctor_id, exception_date, effective_start_minute)` | Bounded 31-day schedule exception & slot lookups & FK covering |
+| `doctor_schedule_exceptions` | `idx_doctor_schedule_exceptions_created_by` / `_updated_by` | `(created_by)` / `(updated_by) WHERE updated_by IS NOT NULL` | Actor FK covering indexes |
 | `private.clinic_patient_counters` | `clinic_patient_counters_pkey` | `UNIQUE (clinic_id)` | Per-clinic atomic sequence counter PK |
 | `private.rate_limits` | `rate_limits_pkey` | `UNIQUE (bucket, subject, window_start)` | Composite fixed-window rate-limit counter PK |
 | `private.rate_limits` | `rate_limits_expires_at_idx` | `(expires_at)` | Indexed expired-counter cleanup |
@@ -481,7 +528,7 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 ## Security, RLS & Future Auth/RBAC Contracts
 
 ### Deny-by-Default & Least-Privilege Grants
-- `anon` and `PUBLIC` have **zero privileges** on all 10 `public` tables and zero `TO anon` RLS policies.
+- `anon` and `PUBLIC` have **zero privileges** on all 12 `public` tables and zero `TO anon` RLS policies.
 - Default `authenticated` privileges were explicitly revoked across all tables and replaced with least-privilege table and column grants:
   - `public.profiles`: `authenticated` holds `SELECT` and column-scoped `UPDATE (full_name, phone, avatar_url)` constrained by `profiles_update_own` (`id` / `created_at` / `updated_at` and direct `INSERT`/`DELETE` revoked).
   - `public.clinics`: `authenticated` holds `SELECT` only (`clinics_select_member_or_admin`). Direct `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` were revoked from `PUBLIC`, `anon`, and `authenticated` in Phase 2.5 (`20261222171527`); clinic provisioning runs exclusively via `create_clinic_with_owner(...)`.
@@ -492,8 +539,9 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
   - `public.audit_logs`: `SELECT` (restricted by `audit_logs_select_clinic_owner_or_admin` to clinic `owner`s and `platform_admins`) only for authenticated queries; `UPDATE`, `DELETE`, `TRUNCATE`, and direct client `INSERT` are revoked, backed by `prevent_audit_log_mutation()`.
   - `public.doctor_profiles` & `public.clinic_doctors`: `SELECT` only for authorized `authenticated` roles; `INSERT`/`UPDATE`/`DELETE` revoked from `PUBLIC`/`anon`/`authenticated` (mutations restricted to self-service and clinic-owner RPCs; `platform_admins` excluded from clinical access).
   - `public.patients`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are completely revoked from `PUBLIC`, `anon`, and `authenticated` (with defense-in-depth `patients_select_authorized` RLS enabled); all reads and writes operate solely through `get_clinic_patients`, `get_clinic_patient_details`, `check_patient_duplicates`, `create_patient`, `update_patient`, and `update_patient_status`.
+  - `public.doctor_weekly_availability` & `public.doctor_schedule_exceptions`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated`; RLS is enabled with restrictive deny policies (`doctor_weekly_availability_deny_direct`, `doctor_schedule_exceptions_deny_direct`), routing all access strictly through the Phase 3.3 RPCs (`get_clinic_doctor_schedule`, `replace_doctor_weekly_schedule`, `get_doctor_schedule_exceptions`, `replace_doctor_date_schedule`, `get_doctor_available_slots`).
   - `private.clinic_patient_counters` & `private.rate_limits`: Zero `PUBLIC`, `anon`, or `authenticated` grants; RLS enabled on both with explicit deny policies (`clinic_patient_counters_deny_all` and `rate_limits_deny_anon_authenticated`).
-- RLS is enabled on **all 12 application and infrastructure tables** (`10` `public` + `2` `private`).
+- RLS is enabled on **all 14 application and infrastructure tables** (`12` `public` + `2` `private`).
 
 ### Security Functions (`private` Schema)
 Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where privileged lookups or trigger execution are required):
@@ -547,6 +595,8 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 16. `20261224124246_phase_3_2_patient_rpcs.sql` — added strict RPC-only patient endpoints (`get_clinic_patients`, `get_clinic_patient_details`, `check_patient_duplicates`, `create_patient`, `update_patient`, `update_patient_status`) and revoked direct table `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `public.patients`. See [`docs/PATIENTS.md`](./PATIENTS.md).
 17. `20261224124746_phase_3_2_fix_next_patient_code.sql` — fixed unqualified `greatest()` AST resolution in `private.next_patient_code()` and added `clinic_patient_counters_deny_all` RLS policy on `private.clinic_patient_counters`.
 18. `20261224133953_phase_3_2_rate_limits_rls_hardening.sql` — enabled RLS on `private.rate_limits` and added restrictive `rate_limits_deny_anon_authenticated` policy (`anon`, `authenticated`) preserving `SECURITY DEFINER` owner bypass without `FORCE ROW LEVEL SECURITY`.
+19. `20261224143211_phase_3_3_doctor_availability_and_scheduling.sql` — installed `extensions.btree_gist` (`1.7`), added `schedule_exception_type` & `schedule_exception_reason` enums, added `clinic_doctors.schedule_version`, created `public.doctor_weekly_availability` and `public.doctor_schedule_exceptions` with generated minute columns, GiST exclusion constraints, immutability triggers, and restrictive RLS policies, added scheduling rate-limit buckets (`schedule_read`, `schedule_slots_read`, `schedule_write`, `schedule_exception_write`), updated `get_clinic_doctors`, `get_clinic_doctor_details`, and `update_clinic_doctor_settings` with `schedule_version`, and created 5 private/public scheduling RPCs (`get_clinic_doctor_schedule`, `replace_doctor_weekly_schedule`, `get_doctor_schedule_exceptions`, `replace_doctor_date_schedule`, `get_doctor_available_slots`). See [`docs/SCHEDULES.md`](./SCHEDULES.md).
+20. `20261224192111_phase_3_3_fix_duration_version_requirement.sql` — updated `private.update_clinic_doctor_settings` so changing `appointment_duration` rejects omitted or `NULL` `p_expected_schedule_version` (`400 VALIDATION_ERROR`) and mismatched versions (`409 STALE_WRITE`), rejects supplied stale versions on fee-only saves (`409 STALE_WRITE`), and preserves backward compatibility for omitted version only when `appointment_duration` is unchanged.
 
 ### Authoring & Applying New Migrations
 Never edit already-applied migration files or reset the remote database. Always create incremental migrations:
