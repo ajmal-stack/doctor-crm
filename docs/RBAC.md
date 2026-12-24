@@ -19,7 +19,7 @@ Doctor CRM cleanly separates **platform identity**, **clinic-level roles**, and 
 ### Multi-Clinic & Practicing-Owner Compatibility
 
 - Roles live strictly per `(clinic_id, user_id)` row in `public.clinic_members`; a user can hold different roles across multiple active clinics in future phases without schema redesign.
-- An `owner` does **not** automatically get a doctor profile record; future phases will link doctor profiles cleanly to `clinic_members` so an owner can also practice without overloading `clinic_members.role`.
+- **Practicing-Owner Compatibility:** An `owner` does **not** automatically get a doctor profile record; Phase 3.1 (`20261224114007`) introduces `doctor_profiles` and `clinic_doctors` linked via `clinic_members` so practicing `owner` and `doctor` members can manage self-service clinical profiles independently of clinic roles. See [`docs/DOCTORS.md`](./DOCTORS.md).
 
 ---
 
@@ -39,6 +39,10 @@ Defined in [`apps/web/lib/rbac/permissions.ts`](../apps/web/lib/rbac/permissions
 | `staff.invitation.regenerate` | ✅ | ❌ | ❌ | ❌ | ❌ |
 | `staff.role.update` | ✅ | ❌ | ❌ | ❌ | ❌ |
 | `staff.suspend` / `staff.reactivate` / `staff.deactivate` | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `doctors.view` *(Phase 3.1 active roster + own)* | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `doctors.history.view` *(suspended/inactive roster)* | ✅ | ✅ | ❌ | ❌ | ❌ |
+| `doctor_profile.create_self` / `doctor_profile.edit_own` | ✅ | ❌ | ✅ | ❌ | ❌ |
+| `doctors.associate` / `doctors.configure` / `doctors.status.update` | ✅ | ❌ | ❌ | ❌ | ❌ |
 | `audit.view` | ✅ | ❌ | ❌ | ❌ | `platform.audit.view` |
 | `subscription.manage` *(future)* | ✅ | ❌ | ❌ | ❌ | ❌ |
 | `appointments.view` *(future)* | ✅ | ✅ | ✅ | ✅ | ❌ |

@@ -35,9 +35,18 @@ import {
   validateStaffInvitationInput,
 } from "@/lib/rbac/invitations";
 import {
+  collapseDoctorWhitespace,
+  formatDoctorFee,
+  normalizeRegistrationNumber,
+  parseDoctorConsultationFee,
+  validateAssociateDoctorInput,
+  validateDoctorProfileInput,
+} from "@/lib/doctors/validation";
+import {
   hasClinicPermission,
   hasPlatformPermission,
   isInvitableClinicRole,
+  isPractitionerEligibleRole,
 } from "@/lib/rbac/permissions";
 import {
   isRateLimitedError,
@@ -314,9 +323,94 @@ describe("Role-based dashboard navigation", () => {
     const href = buildDashboardHref("/dashboard/staff", "clinic-abc");
     assert.equal(href, "/dashboard/staff?clinic=clinic-abc");
     assert.equal(getActiveNavKey("/dashboard/clinic"), "clinic");
+    assert.equal(getActiveNavKey("/dashboard/doctors"), "doctors");
+    assert.equal(getActiveNavKey("/dashboard/doctors/new"), "doctors");
     assert.equal(getDashboardBreadcrumbs("/dashboard/profile", "c1").at(-1)?.label, "My Profile");
+    assert.equal(getDashboardBreadcrumbs("/dashboard/doctors", "c1").at(-1)?.label, "Doctors");
+    assert.equal(
+      getDashboardBreadcrumbs("/dashboard/doctors/new", "c1").at(-1)?.label,
+      "Add or Associate Doctor"
+    );
+    const ownerKeys = getAuthorizedNavGroups("owner").flatMap((g) => g.items.map((i) => i.key));
+    assert.ok(ownerKeys.includes("doctors"));
     assert.equal(getInitials("Dr. Aditi Sharma"), "DS");
     assert.equal(getInitials("Ajmal"), "AJ");
     assert.equal(getInitials(""), "DC");
+  });
+});
+
+describe("Phase 3.1 doctor profile RBAC and validation", () => {
+  it("enforces doctor permission boundaries across owner, manager, doctor, and receptionist", () => {
+    assert.equal(isPractitionerEligibleRole("owner"), true);
+    assert.equal(isPractitionerEligibleRole("doctor"), true);
+    assert.equal(isPractitionerEligibleRole("manager"), false);
+    assert.equal(isPractitionerEligibleRole("receptionist"), false);
+
+    assert.equal(hasClinicPermission("owner", "doctors.associate"), true);
+    assert.equal(hasClinicPermission("owner", "doctor_profile.create_self"), true);
+    assert.equal(hasClinicPermission("manager", "doctors.history.view"), true);
+    assert.equal(hasClinicPermission("manager", "doctors.associate"), false);
+    assert.equal(hasClinicPermission("manager", "doctor_profile.create_self"), false);
+    assert.equal(hasClinicPermission("doctor", "doctor_profile.edit_own"), true);
+    assert.equal(hasClinicPermission("doctor", "doctors.configure"), false);
+    assert.equal(hasClinicPermission("receptionist", "doctors.view"), true);
+    assert.equal(hasClinicPermission("receptionist", "doctors.history.view"), false);
+  });
+
+  it("normalizes doctor profiles and rejects unpaired or malformed credentials", () => {
+    assert.equal(collapseDoctorWhitespace("  Dr.  Priya   Nair "), "Dr. Priya Nair");
+    assert.equal(normalizeRegistrationNumber(" mh / 12345 "), "MH/12345");
+
+    const okProfile = validateDoctorProfileInput({
+      professionalName: "  Dr. Aarav   Sharma ",
+      specialization: " Cardiology ",
+      qualifications: " MBBS, MD ",
+      registrationNumber: "mh/12345",
+      registrationCouncil: " Maharashtra Medical Council ",
+      yearsOfExperience: "12",
+      bio: "Experienced consultant.",
+    });
+    assert.equal(okProfile.ok, true);
+    if (okProfile.ok) {
+      assert.equal(okProfile.data.registrationNumber, "MH/12345");
+      assert.equal(okProfile.data.yearsOfExperience, 12);
+    }
+
+    const unpaired = validateDoctorProfileInput({
+      professionalName: "Dr. Test",
+      specialization: "General Medicine",
+      qualifications: "MBBS",
+      registrationNumber: "MC-9001",
+      registrationCouncil: "",
+    });
+    assert.equal(unpaired.ok, false);
+    if (!unpaired.ok) {
+      assert.ok(unpaired.fieldErrors.registrationCouncil);
+    }
+  });
+
+  it("enforces finite two-decimal consultation fees, valid durations, and online booking guard", () => {
+    assert.equal(parseDoctorConsultationFee(500).ok, true);
+    assert.equal(parseDoctorConsultationFee("750.50").ok, true);
+    assert.equal(parseDoctorConsultationFee(-1).ok, false);
+    assert.equal(parseDoctorConsultationFee("100.123").ok, false);
+    assert.equal(parseDoctorConsultationFee(Number.NaN).ok, false);
+    assert.equal(parseDoctorConsultationFee(1_000_001).ok, false);
+    assert.ok(formatDoctorFee(500, "INR").includes("500.00"));
+
+    const invalidAssoc = validateAssociateDoctorInput({
+      clinicId: "not-a-uuid",
+      clinicMemberId: "not-a-uuid",
+      consultationFee: "99.999",
+      appointmentDuration: 25,
+      onlineBookingEnabled: true,
+    });
+    assert.equal(invalidAssoc.ok, false);
+    if (!invalidAssoc.ok) {
+      assert.ok(invalidAssoc.fieldErrors.clinicId);
+      assert.ok(invalidAssoc.fieldErrors.consultationFee);
+      assert.ok(invalidAssoc.fieldErrors.appointmentDuration);
+      assert.ok(invalidAssoc.fieldErrors.onlineBookingEnabled);
+    }
   });
 });

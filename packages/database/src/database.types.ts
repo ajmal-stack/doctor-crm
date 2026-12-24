@@ -63,6 +63,71 @@ export type Database = {
           },
         ]
       }
+      clinic_doctors: {
+        Row: {
+          appointment_duration: number
+          clinic_id: string
+          clinic_member_id: string
+          consultation_fee: number
+          created_at: string
+          doctor_profile_id: string
+          id: string
+          online_booking_enabled: boolean
+          status: Database["public"]["Enums"]["clinic_doctor_status"]
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          appointment_duration?: number
+          clinic_id: string
+          clinic_member_id: string
+          consultation_fee?: number
+          created_at?: string
+          doctor_profile_id: string
+          id?: string
+          online_booking_enabled?: boolean
+          status?: Database["public"]["Enums"]["clinic_doctor_status"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          appointment_duration?: number
+          clinic_id?: string
+          clinic_member_id?: string
+          consultation_fee?: number
+          created_at?: string
+          doctor_profile_id?: string
+          id?: string
+          online_booking_enabled?: boolean
+          status?: Database["public"]["Enums"]["clinic_doctor_status"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinic_doctors_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinic_doctors_doctor_user_fkey"
+            columns: ["doctor_profile_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "doctor_profiles"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "clinic_doctors_member_composite_fkey"
+            columns: ["clinic_id", "user_id", "clinic_member_id"]
+            isOneToOne: false
+            referencedRelation: "clinic_members"
+            referencedColumns: ["clinic_id", "user_id", "id"]
+          },
+        ]
+      }
       clinic_invitations: {
         Row: {
           accepted_at: string | null
@@ -289,6 +354,57 @@ export type Database = {
           },
         ]
       }
+      doctor_profiles: {
+        Row: {
+          bio: string | null
+          created_at: string
+          id: string
+          professional_name: string
+          qualifications: string
+          registration_council: string | null
+          registration_number: string | null
+          specialization: string
+          updated_at: string
+          user_id: string
+          years_of_experience: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          bio?: string | null
+          created_at?: string
+          id?: string
+          professional_name: string
+          qualifications: string
+          registration_council?: string | null
+          registration_number?: string | null
+          specialization: string
+          updated_at?: string
+          user_id: string
+          years_of_experience?: number | null
+        }
+        Update: {
+          bio?: string | null
+          created_at?: string
+          id?: string
+          professional_name?: string
+          qualifications?: string
+          registration_council?: string | null
+          registration_number?: string | null
+          specialization?: string
+          updated_at?: string
+          user_id?: string
+          years_of_experience?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "doctor_profiles_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       platform_admins: {
         Row: {
           created_at: string
@@ -350,6 +466,16 @@ export type Database = {
         Args: { p_token_hash: string }
         Returns: Json
       }
+      associate_doctor_with_clinic: {
+        Args: {
+          p_appointment_duration?: number
+          p_clinic_id: string
+          p_clinic_member_id: string
+          p_consultation_fee?: number
+          p_online_booking_enabled?: boolean
+        }
+        Returns: Json
+      }
       check_clinic_slug_available: {
         Args: { p_slug: string }
         Returns: boolean
@@ -383,6 +509,78 @@ export type Database = {
         }
         Returns: Json
       }
+      create_doctor_profile: {
+        Args: {
+          p_bio?: string
+          p_professional_name: string
+          p_qualifications: string
+          p_registration_council?: string
+          p_registration_number?: string
+          p_specialization: string
+          p_years_of_experience?: number
+        }
+        Returns: Json
+      }
+      get_associable_clinic_doctors: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          clinic_member_id: string
+          member_role: Database["public"]["Enums"]["clinic_role"]
+          professional_name: string
+          qualifications: string
+          specialization: string
+        }[]
+      }
+      get_clinic_doctor_details: {
+        Args: { p_clinic_doctor_id: string; p_clinic_id: string }
+        Returns: {
+          appointment_duration: number
+          avatar_url: string
+          bio: string
+          clinic_doctor_id: string
+          clinic_id: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          is_own_profile: boolean
+          member_role: Database["public"]["Enums"]["clinic_role"]
+          member_status: Database["public"]["Enums"]["clinic_member_status"]
+          online_booking_enabled: boolean
+          professional_name: string
+          qualifications: string
+          registration_council: string
+          registration_number: string
+          specialization: string
+          updated_at: string
+          years_of_experience: number
+        }[]
+      }
+      get_clinic_doctors: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          appointment_duration: number
+          avatar_url: string
+          bio: string
+          clinic_doctor_id: string
+          clinic_id: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          is_own_profile: boolean
+          member_role: Database["public"]["Enums"]["clinic_role"]
+          member_status: Database["public"]["Enums"]["clinic_member_status"]
+          online_booking_enabled: boolean
+          professional_name: string
+          qualifications: string
+          registration_council: string
+          registration_number: string
+          specialization: string
+          updated_at: string
+          years_of_experience: number
+        }[]
+      }
       get_clinic_staff_directory: {
         Args: { p_clinic_id: string }
         Returns: {
@@ -397,6 +595,21 @@ export type Database = {
           status: Database["public"]["Enums"]["clinic_member_status"]
           updated_at: string
           user_id: string
+        }[]
+      }
+      get_own_doctor_profile: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          bio: string
+          created_at: string
+          id: string
+          professional_name: string
+          qualifications: string
+          registration_council: string
+          registration_number: string
+          specialization: string
+          updated_at: string
+          years_of_experience: number
         }[]
       }
       get_user_profile_integrity_summary: {
@@ -431,6 +644,24 @@ export type Database = {
         Args: { p_invitation_id: string }
         Returns: Json
       }
+      update_clinic_doctor_settings: {
+        Args: {
+          p_appointment_duration: number
+          p_clinic_doctor_id: string
+          p_clinic_id: string
+          p_consultation_fee: number
+          p_online_booking_enabled?: boolean
+        }
+        Returns: Json
+      }
+      update_clinic_doctor_status: {
+        Args: {
+          p_clinic_doctor_id: string
+          p_clinic_id: string
+          p_new_status: Database["public"]["Enums"]["clinic_doctor_status"]
+        }
+        Returns: Json
+      }
       update_clinic_member_role: {
         Args: {
           p_membership_id: string
@@ -445,8 +676,21 @@ export type Database = {
         }
         Returns: Json
       }
+      update_doctor_profile: {
+        Args: {
+          p_bio?: string
+          p_professional_name: string
+          p_qualifications: string
+          p_registration_council?: string
+          p_registration_number?: string
+          p_specialization: string
+          p_years_of_experience?: number
+        }
+        Returns: Json
+      }
     }
     Enums: {
+      clinic_doctor_status: "active" | "inactive" | "suspended"
       clinic_member_status: "active" | "inactive" | "suspended"
       clinic_role: "owner" | "manager" | "doctor" | "receptionist"
       clinic_status: "active" | "inactive" | "suspended"
@@ -578,6 +822,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      clinic_doctor_status: ["active", "inactive", "suspended"],
       clinic_member_status: ["active", "inactive", "suspended"],
       clinic_role: ["owner", "manager", "doctor", "receptionist"],
       clinic_status: ["active", "inactive", "suspended"],

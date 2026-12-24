@@ -295,6 +295,22 @@ export function OverviewView({
           className="lg:col-span-2"
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+            {hasClinicPermission(role, "doctors.view") ? (
+              <QuickActionCard
+                title="Doctors Directory"
+                description={
+                  hasClinicPermission(role, "doctors.associate")
+                    ? "View practitioners, set consultation fees, and manage doctor status."
+                    : hasClinicPermission(role, "doctor_profile.create_self")
+                      ? "View clinic doctors or manage your professional doctor profile."
+                      : "Browse active clinic doctors, specialties, and consultation fees."
+                }
+                href={buildDashboardHref("/dashboard/doctors", clinic.id)}
+                icon={<MedicineBoxOutlined />}
+                actionLabel="Open doctors"
+              />
+            ) : null}
+
             {canViewStaff ? (
               <QuickActionCard
                 title="Staff Management"
@@ -338,7 +354,7 @@ export function OverviewView({
           description="Upcoming operational modules for single-doctor and multi-doctor practices. Not yet active in this workspace."
           extra={<StatusBadge label="Coming Soon" tone="neutral" />}
         >
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {futureClinicalModules.map((moduleItem) => (
               <ComingSoonCard
                 key={moduleItem.key}

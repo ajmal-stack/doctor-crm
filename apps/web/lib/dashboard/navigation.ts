@@ -53,6 +53,13 @@ const RAW_NAV_GROUPS: readonly DashboardNavGroup[] = [
         requiredPermission: "clinic.view",
       },
       {
+        key: "doctors",
+        label: "Doctors",
+        href: "/dashboard/doctors",
+        icon: "doctors",
+        requiredPermission: "doctors.view",
+      },
+      {
         key: "staff",
         label: "Staff Management",
         href: "/dashboard/staff",
@@ -82,15 +89,6 @@ const RAW_NAV_GROUPS: readonly DashboardNavGroup[] = [
         comingSoon: true,
         requiredPermission: "patients.view",
         description: "Patient registry, demographics, and visit history.",
-      },
-      {
-        key: "doctors",
-        label: "Doctors",
-        icon: "doctors",
-        disabled: true,
-        comingSoon: true,
-        requiredPermission: "clinic.view",
-        description: "Practitioner profiles, specialties, and room assignments.",
       },
       {
         key: "schedules",
@@ -204,6 +202,12 @@ export function getFutureClinicalModulesForRole(
 }
 
 export function getActiveNavKey(pathname: string): string {
+  if (
+    pathname === "/dashboard/doctors" ||
+    pathname.startsWith("/dashboard/doctors/")
+  ) {
+    return "doctors";
+  }
   if (pathname === "/dashboard/staff" || pathname.startsWith("/dashboard/staff/")) {
     return "staff";
   }
@@ -233,6 +237,35 @@ export function getDashboardBreadcrumbs(
 
   const activeKey = getActiveNavKey(pathname);
   switch (activeKey) {
+    case "doctors": {
+      const doctorsRoot: BreadcrumbSegment = {
+        label: "Doctors",
+        href:
+          pathname === "/dashboard/doctors"
+            ? undefined
+            : buildDashboardHref("/dashboard/doctors", clinicId),
+      };
+      if (pathname === "/dashboard/doctors/new") {
+        return [workspaceRoot, doctorsRoot, { label: "Add or Associate Doctor" }];
+      }
+      if (/^\/dashboard\/doctors\/[^/]+\/edit$/.test(pathname)) {
+        const parts = pathname.split("/");
+        const doctorId = parts[3] ?? "";
+        return [
+          workspaceRoot,
+          doctorsRoot,
+          {
+            label: "Doctor Profile",
+            href: buildDashboardHref(`/dashboard/doctors/${doctorId}`, clinicId),
+          },
+          { label: "Edit" },
+        ];
+      }
+      if (pathname !== "/dashboard/doctors") {
+        return [workspaceRoot, doctorsRoot, { label: "Doctor Profile" }];
+      }
+      return [workspaceRoot, { label: "Doctors" }];
+    }
     case "staff":
       return [workspaceRoot, { label: "Staff Management" }];
     case "clinic":

@@ -79,11 +79,11 @@ Centralized navigation helpers reside in `apps/web/lib/dashboard/navigation.ts` 
 
 1. **Workspace**
    - `Overview` (`/dashboard`, requires `clinic.view`) — all active clinic roles
+   - `Doctors` (`/dashboard/doctors`, requires `doctors.view`) — active clinic roles *(Phase 3.1; `/new`, `/[doctorId]`, `/[doctorId]/edit`)*
    - `Staff Management` (`/dashboard/staff`, requires `staff.view`) — `owner`, `manager` only
 2. **Clinical Modules — Future** *(non-interactive `Coming Soon` items with `aria-disabled="true"`)*
    - `Appointments` (`appointments.view`)
    - `Patients` (`patients.view`)
-   - `Doctors` (`clinic.view`)
    - `Schedules` (`schedules.manage`)
    - `Live Queue` (`queues.manage`)
 3. **Management — Future** *(non-interactive `Coming Soon` items filtered by role)*

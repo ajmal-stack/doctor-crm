@@ -2,6 +2,7 @@ import type { Enums } from "@doctor-crm/database";
 
 export type ClinicRole = Enums<"clinic_role">;
 export type ClinicMemberStatus = Enums<"clinic_member_status">;
+export type ClinicDoctorStatus = Enums<"clinic_doctor_status">;
 export type InvitationStatus = Enums<"invitation_status">;
 export type InvitableClinicRole = "manager" | "doctor" | "receptionist";
 
@@ -33,6 +34,13 @@ export const CLINIC_PERMISSIONS = [
   "staff.deactivate",
   "audit.view",
   "subscription.manage",
+  "doctors.view",
+  "doctors.history.view",
+  "doctor_profile.create_self",
+  "doctor_profile.edit_own",
+  "doctors.associate",
+  "doctors.configure",
+  "doctors.status.update",
   "appointments.view",
   "appointments.manage",
   "patients.view",
@@ -73,6 +81,13 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "staff.deactivate",
     "audit.view",
     "subscription.manage",
+    "doctors.view",
+    "doctors.history.view",
+    "doctor_profile.create_self",
+    "doctor_profile.edit_own",
+    "doctors.associate",
+    "doctors.configure",
+    "doctors.status.update",
     "appointments.view",
     "appointments.manage",
     "patients.view",
@@ -86,6 +101,8 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "clinic.view",
     "staff.view",
     "staff.self.view",
+    "doctors.view",
+    "doctors.history.view",
     "appointments.view",
     "appointments.manage",
     "patients.view",
@@ -96,6 +113,9 @@ const ROLE_PERMISSION_MATRIX: Readonly<
   doctor: new Set<ClinicPermission>([
     "clinic.view",
     "staff.self.view",
+    "doctors.view",
+    "doctor_profile.create_self",
+    "doctor_profile.edit_own",
     "appointments.view",
     "patients.view",
     "clinical_records.access",
@@ -105,6 +125,7 @@ const ROLE_PERMISSION_MATRIX: Readonly<
   receptionist: new Set<ClinicPermission>([
     "clinic.view",
     "staff.self.view",
+    "doctors.view",
     "appointments.view",
     "appointments.manage",
     "patients.view",
@@ -189,4 +210,19 @@ export function getMemberStatusLabel(status: ClinicMemberStatus): string {
     case "inactive":
       return "Inactive";
   }
+}
+
+export function getClinicDoctorStatusLabel(status: ClinicDoctorStatus): string {
+  switch (status) {
+    case "active":
+      return "Active";
+    case "suspended":
+      return "Suspended";
+    case "inactive":
+      return "Inactive";
+  }
+}
+
+export function isPractitionerEligibleRole(role: ClinicRole): boolean {
+  return role === "owner" || role === "doctor";
 }

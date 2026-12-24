@@ -64,6 +64,8 @@ All 15 findings from the Phase 2.5 security audit are tracked below:
 | `public.clinic_invitations` | None | `SELECT` on non-secret columns excluding `token_hash` (`INSERT`/`UPDATE`/`DELETE` revoked) | Active `owner` only (`has_clinic_role(clinic_id, ARRAY['owner'])`) | Full |
 | `public.platform_admins` | None | `SELECT` only | Self (`user_id = auth.uid()`) or `is_platform_admin()` | Full |
 | `public.audit_logs` | None | `SELECT` only (`INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` revoked) | Active `owner` (`clinic_id IS NOT NULL`) or `is_platform_admin()` | `INSERT`/maintenance; `UPDATE`/`DELETE` blocked for `anon`/`authenticated`/`authenticator` by `prevent_audit_log_mutation()` trigger |
+| `public.doctor_profiles` | None | `SELECT` only | Self (`user_id = auth.uid()`) or clinic `owner`/`manager` (any association) or active clinic member (active association); excludes `platform_admins` | Full (`create_doctor_profile`, `update_doctor_profile` RPCs) |
+| `public.clinic_doctors` | None | `SELECT` only | Self (`user_id = auth.uid()`), clinic `owner`/`manager`, or active clinic member for active doctors; excludes `platform_admins` | Full (`associate_doctor_with_clinic`, `update_clinic_doctor_*` RPCs) |
 | `private.rate_limits` | None | None (`private` schema, `REVOKE ALL`) | N/A (not API-exposed) | Full (`consume_rate_limit`, `cleanup_expired_rate_limits`) |
 
 ---
@@ -113,6 +115,8 @@ And set PostgREST transaction-local HTTP metadata:
 | Invite revoke | `staff_revoke` | `<clinic_id>:<auth.uid()>` | 60 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
 | Member role update | `staff_role_update` | `<clinic_id>:<auth.uid()>` | 60 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
 | Member status update | `staff_status_update` | `<clinic_id>:<auth.uid()>` | 60 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Doctor self-service profile write | `doctor_profile_write` | `auth.uid()` | 10 attempts | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Clinic doctor associate / config / status | `clinic_doctor_manage` | `<clinic_id>:<auth.uid()>` | 30 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
 
 - **Ordinary Reads Kept Unmetered:** `get_clinic_staff_directory` and `get_user_profile_integrity_summary` remain `STABLE` without DB counter writes to avoid write amplification on read paths. Future read/anonymous API scraping protections should be enforced at CDN/WAF/API Gateway (edge IP + ASN throttling) before reaching Postgres.
 - **Fixed-Window Boundary Burst Limitation:** Fixed tumbling epoch windows allow up to `2x` limit across a window boundary edge (e.g., at `t = 59s` and `t = 61s`). Accepted as a low-complexity MVP trade-off.

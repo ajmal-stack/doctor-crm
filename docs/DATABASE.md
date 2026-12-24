@@ -46,6 +46,10 @@ erDiagram
   PROFILES ||--o{ CLINIC_INVITATIONS : "invites (invited_by)"
   CLINICS |o--o{ AUDIT_LOGS : "1:N optional (clinic_id)"
   PROFILES |o--o{ AUDIT_LOGS : "1:N optional (actor_id)"
+  PROFILES ||--o| DOCTOR_PROFILES : "1:0..1 (user_id)"
+  CLINICS ||--o{ CLINIC_DOCTORS : "1:N (clinic_id)"
+  DOCTOR_PROFILES ||--o{ CLINIC_DOCTORS : "1:N (doctor_profile_id, user_id)"
+  CLINIC_MEMBERS ||--o| CLINIC_DOCTORS : "1:0..1 (clinic_id, user_id, clinic_member_id)"
 
   PROFILES {
     uuid id PK
@@ -136,6 +140,7 @@ erDiagram
 | `public.clinic_status` | `active`, `inactive`, `suspended` | `clinics.status` |
 | `public.clinic_role` | `owner`, `manager`, `doctor`, `receptionist` | `clinic_members.role`, `clinic_invitations.role` |
 | `public.clinic_member_status` | `active`, `inactive`, `suspended` | `clinic_members.status` |
+| `public.clinic_doctor_status` | `active`, `inactive`, `suspended` | `clinic_doctors.status` |
 | `public.invitation_status` | `pending`, `accepted`, `revoked`, `expired` | `clinic_invitations.status` |
 
 ---
@@ -291,8 +296,9 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
   - `public.clinic_invitations`: Direct `INSERT`, `UPDATE`, and `DELETE` are revoked; column-level `SELECT` excludes `token_hash` and RLS limits direct visibility to active clinic `owner`s (`clinic_invitations_select_owner_only`).
   - `public.clinic_settings`: `authenticated` holds `SELECT` and column-scoped `UPDATE (timezone, currency, logo_url, appointment_duration, online_booking_enabled)` restricted to active clinic `owner`s (`clinic_settings_update_owner_only`).
   - `public.platform_admins`: `SELECT` only for `authenticated`.
-  - `public.audit_logs`: `SELECT` (restricted by `audit_logs_select_clinic_owner_or_admin` to clinic `owner`s and `platform_admins`) and `INSERT` only for `authenticated`; `UPDATE`, `DELETE`, and `TRUNCATE` are revoked.
-- RLS is enabled on every table (`profiles`, `clinics`, `clinic_members`, `platform_admins`, `clinic_invitations`, `clinic_settings`, `audit_logs`).
+  - `public.audit_logs`: `SELECT` (restricted by `audit_logs_select_clinic_owner_or_admin` to clinic `owner`s and `platform_admins`) only for authenticated queries; `UPDATE`, `DELETE`, `TRUNCATE`, and direct client `INSERT` are revoked.
+- `public.doctor_profiles` & `public.clinic_doctors`: `SELECT` only for authorized `authenticated` roles; `INSERT`/`UPDATE`/`DELETE` revoked from `PUBLIC`/`anon`/`authenticated` (mutations restricted to self-service and clinic-owner RPCs; platform admins excluded from clinical access).
+- RLS is enabled on every table (`profiles`, `clinics`, `clinic_members`, `platform_admins`, `clinic_invitations`, `clinic_settings`, `audit_logs`, `doctor_profiles`, `clinic_doctors`).
 
 ### Security Functions (`private` Schema)
 Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where privileged lookups or trigger execution are required):
@@ -340,6 +346,8 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 10. `20261222171527_phase_2_5_database_security_hardening.sql` — locked down `audit_logs` immutability (`16 KB` metadata cap + `prevent_audit_log_mutation()` trigger), restricted `profiles` to column-scoped `UPDATE (full_name, phone, avatar_url)` with `full_name`/`phone`/`avatar_url` constraints and `get_user_profile_integrity_summary()`, revoked unused direct `clinics` and `clinic_settings` mutations and enforced DB reserved slug/phone/logo URL checks, tightened `clinic_invitations_status_timestamps_check` cleanly for `ON DELETE SET NULL`, added `UNIQUE (clinic_id, id)` on `clinic_members`, revoked `PUBLIC`/`anon` on `set_updated_at()`, and locked future `postgres` default privileges in `public` and `private`.
 11. `20261222172703_phase_2_5_fix_integrity_summary_authz.sql` — refined `private.get_user_profile_integrity_summary()` authorization to inspect caller `auth.uid()`/`auth.role()`/session context rather than `SECURITY DEFINER` owner `current_user`.
 12. `20261222174322_phase_2_5_database_rate_limiting.sql` — added internal `private.rate_limits` and `private.consume_rate_limit()` / `private.cleanup_expired_rate_limits()`, switched `check_clinic_slug_available` and `inspect_clinic_invitation` to `VOLATILE` with HTTP `429` (`Retry-After`), and updated all 7 mutating RPCs (`create_clinic_with_owner`, `create_clinic_invitation`, `revoke_clinic_invitation`, `regenerate_clinic_invitation`, `accept_clinic_invitation`, `update_clinic_member_role`, `update_clinic_member_status`) to `RETURNS jsonb` structured envelopes with outer counter commits + inner business subtransactions (`response.status` / `Retry-After`) while dropping legacy unthrottled overloads. See [`docs/SECURITY.md`](./SECURITY.md) for the full threat model and privilege matrix.
+13. `20261224114007_phase_3_1_doctor_profile_management.sql` — added `public.clinic_doctor_status`, composite unique constraint `clinic_members_clinic_user_id_key`, `public.doctor_profiles`, `public.clinic_doctors` (with composite FKs and `ON DELETE RESTRICT`), non-unique unverified registration lookup index `doctor_profiles_reg_lookup_idx`, lifecycle & invariant triggers (`guard_clinic_doctor_invariants`, `sync_clinic_doctor_on_member_change`), rate-limit buckets (`doctor_profile_write`, `clinic_doctor_manage`), and 9 private/public RPCs (`get_own_doctor_profile`, `get_associable_clinic_doctors`, `get_clinic_doctors`, `get_clinic_doctor_details`, `create_doctor_profile`, `update_doctor_profile`, `associate_doctor_with_clinic`, `update_clinic_doctor_settings`, `update_clinic_doctor_status`). See [`docs/DOCTORS.md`](./DOCTORS.md).
+14. `20261224121714_phase_3_1_doctor_fk_indexes.sql` — added covering composite FK indexes `clinic_doctors_doctor_user_idx (doctor_profile_id, user_id)` and `clinic_doctors_member_composite_idx (clinic_id, user_id, clinic_member_id)` and dropped redundant prefix index `clinic_doctors_doctor_profile_idx`.
 
 ### Authoring & Applying New Migrations
 Never edit already-applied migration files or reset the remote database. Always create incremental migrations:
