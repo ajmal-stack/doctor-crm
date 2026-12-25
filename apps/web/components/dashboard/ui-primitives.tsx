@@ -88,7 +88,7 @@ export function SectionCard({
 }) {
   return (
     <Card
-      className={`rounded-xl border border-slate-200 bg-white shadow-xs ${className}`}
+      className={`min-w-0 rounded-xl border border-slate-200 bg-white shadow-xs ${className}`}
       styles={{ body: { padding: "20px" } }}
     >
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">

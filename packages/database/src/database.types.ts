@@ -14,6 +14,134 @@ export type Database = {
   }
   public: {
     Tables: {
+      appointments: {
+        Row: {
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          clinic_doctor_id: string
+          clinic_id: string
+          consultation_fee: number
+          created_at: string
+          created_by: string
+          currency: string
+          doctor_profile_id: string
+          doctor_user_id: string
+          end_at: string
+          id: string
+          idempotency_key: string
+          patient_id: string
+          request_hash: string
+          schedule_version: number
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
+          clinic_doctor_id: string
+          clinic_id: string
+          consultation_fee: number
+          created_at?: string
+          created_by: string
+          currency?: string
+          doctor_profile_id: string
+          doctor_user_id: string
+          end_at: string
+          id?: string
+          idempotency_key: string
+          patient_id: string
+          request_hash: string
+          schedule_version: number
+          start_at: string
+          status?: Database["public"]["Enums"]["appointment_status"]
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Update: {
+          appointment_code?: string
+          appointment_date?: string
+          appointment_duration_minutes?: number
+          booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
+          clinic_doctor_id?: string
+          clinic_id?: string
+          consultation_fee?: number
+          created_at?: string
+          created_by?: string
+          currency?: string
+          doctor_profile_id?: string
+          doctor_user_id?: string
+          end_at?: string
+          id?: string
+          idempotency_key?: string
+          patient_id?: string
+          request_hash?: string
+          schedule_version?: number
+          start_at?: string
+          status?: Database["public"]["Enums"]["appointment_status"]
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointments_clinic_doctor_fkey"
+            columns: [
+              "clinic_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "doctor_profile_id",
+              "user_id",
+            ]
+          },
+          {
+            foreignKeyName: "appointments_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "appointments_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "appointments_patient_fkey"
+            columns: ["clinic_id", "patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "appointments_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_logs: {
         Row: {
           action: string
@@ -759,6 +887,18 @@ export type Database = {
           status: Database["public"]["Enums"]["patient_status"]
         }[]
       }
+      create_appointment: {
+        Args: {
+          p_clinic_doctor_id: string
+          p_clinic_id: string
+          p_expected_consultation_fee: number
+          p_expected_schedule_version: number
+          p_idempotency_key: string
+          p_patient_id: string
+          p_start_at: string
+        }
+        Returns: Json
+      }
       create_clinic_invitation: {
         Args: {
           p_clinic_id: string
@@ -825,6 +965,97 @@ export type Database = {
           professional_name: string
           qualifications: string
           specialization: string
+        }[]
+      }
+      get_clinic_appointment_details: {
+        Args: { p_appointment_id: string; p_clinic_id: string }
+        Returns: {
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          clinic_doctor_id: string
+          clinic_id: string
+          consultation_fee: number
+          created_at: string
+          created_by_name: string
+          currency: string
+          doctor_member_status: Database["public"]["Enums"]["clinic_member_status"]
+          doctor_professional_name: string
+          doctor_qualifications: string
+          doctor_registration_council: string
+          doctor_registration_number: string
+          doctor_specialization: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          end_at: string
+          id: string
+          patient_approximate_birth_year: number
+          patient_code: string
+          patient_date_of_birth: string
+          patient_email: string
+          patient_full_name: string
+          patient_gender: Database["public"]["Enums"]["patient_gender"]
+          patient_id: string
+          patient_phone: string
+          patient_status: Database["public"]["Enums"]["patient_status"]
+          schedule_version: number
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+          updated_at: string
+          version: number
+        }[]
+      }
+      get_clinic_appointment_summary: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          clinic_id: string
+          clinic_timezone: string
+          clinic_today: string
+          scope: string
+          today_scheduled: number
+          today_total: number
+          upcoming_7_days_scheduled: number
+        }[]
+      }
+      get_clinic_appointments: {
+        Args: {
+          p_clinic_doctor_id?: string
+          p_clinic_id: string
+          p_cursor_id?: string
+          p_cursor_start_at?: string
+          p_end_date?: string
+          p_page_size?: number
+          p_patient_id?: string
+          p_start_date?: string
+          p_status?: Database["public"]["Enums"]["appointment_status"]
+        }
+        Returns: {
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          clinic_doctor_id: string
+          clinic_id: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_professional_name: string
+          doctor_specialization: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          end_at: string
+          has_more: boolean
+          id: string
+          patient_code: string
+          patient_full_name: string
+          patient_id: string
+          patient_phone: string
+          patient_status: Database["public"]["Enums"]["patient_status"]
+          schedule_version: number
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+          updated_at: string
         }[]
       }
       get_clinic_doctor_details: {
@@ -1120,6 +1351,14 @@ export type Database = {
       }
     }
     Enums: {
+      appointment_booking_source: "staff" | "walk_in" | "online"
+      appointment_status:
+        | "scheduled"
+        | "checked_in"
+        | "in_progress"
+        | "completed"
+        | "cancelled"
+        | "no_show"
       clinic_doctor_status: "active" | "inactive" | "suspended"
       clinic_member_status: "active" | "inactive" | "suspended"
       clinic_role: "owner" | "manager" | "doctor" | "receptionist"
@@ -1268,6 +1507,15 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      appointment_booking_source: ["staff", "walk_in", "online"],
+      appointment_status: [
+        "scheduled",
+        "checked_in",
+        "in_progress",
+        "completed",
+        "cancelled",
+        "no_show",
+      ],
       clinic_doctor_status: ["active", "inactive", "suspended"],
       clinic_member_status: ["active", "inactive", "suspended"],
       clinic_role: ["owner", "manager", "doctor", "receptionist"],

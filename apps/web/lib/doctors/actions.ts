@@ -29,6 +29,8 @@ export interface DoctorActionResult<T = undefined> {
     | "FORBIDDEN"
     | "VALIDATION_ERROR"
     | "CONFLICT"
+    | "BOOKED_APPOINTMENTS_CONFLICT"
+    | "CONCURRENCY_CONFLICT"
     | "STALE_WRITE"
     | "INVALID_STATE"
     | "PROFILE_REQUIRED"
@@ -65,6 +67,18 @@ function mapDoctorRpcFailure<T>(
       return { ok: false, code: "FORBIDDEN", message: baseMessage };
     case "CONFLICT":
       return { ok: false, code: "CONFLICT", message: baseMessage };
+    case "BOOKED_APPOINTMENTS_CONFLICT":
+      return {
+        ok: false,
+        code: "BOOKED_APPOINTMENTS_CONFLICT",
+        message: failure.message ?? baseMessage,
+      };
+    case "CONCURRENCY_CONFLICT":
+      return {
+        ok: false,
+        code: "CONCURRENCY_CONFLICT",
+        message: failure.message ?? baseMessage,
+      };
     case "STALE_WRITE":
       return {
         ok: false,

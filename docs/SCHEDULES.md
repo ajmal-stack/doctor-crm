@@ -89,9 +89,9 @@ This document specifies the database architecture, PostgreSQL GiST overlap enfor
 - **Strict Whole-Minute Parsing (`private.parse_schedule_time_text`):** Validates JSONB time strings via regex *before* PostgreSQL `time` casting, preventing silent `time(0)` rounding (`09:00:30` and `09:00:00.5` rejected cleanly). Supports `24:00` exclusively as an end-of-day boundary (`1440`).
 - **Calendar Date Boundaries (`Asia/Kolkata`):** `clinic_today` and weekday resolution execute inside `clinic_settings.timezone` (`Asia/Kolkata` locked in MVP). End-of-day `24:00` boundaries project cleanly via explicit date arithmetic `(d + 1)::timestamp AT TIME ZONE v_clinic_tz`: `24:00` in `Asia/Kolkata` represents midnight at the beginning of the following local calendar date, equivalent to `18:30` UTC on the preceding UTC calendar date (never describe `18:30` UTC as UTC midnight).
 - **Dynamic Slot Algorithm (`get_doctor_available_slots`):**
-  - Reuses `clinic_doctors.appointment_duration` (`10`, `15`, `20`, or `30` minutes).
+  - Reuses `clinic_doctors.appointment_duration` (`10`, `15`, `20`, or `30` minutes) and shared helper `private.list_doctor_candidate_slots(...)`.
   - Steps strictly from each interval's `start_minute`; incomplete trailing remainder intervals are dropped.
-  - Excludes any slot with `slot_start_at <= now()`.
+  - Excludes any slot with `slot_start_at <= pg_catalog.clock_timestamp()` and excludes slots overlapping occupying `public.appointments` (`status IN ('scheduled', 'checked_in', 'in_progress', 'completed')`) for that doctor across all clinics (`appointments.doctor_profile_id`).
   - **Bounded Query Limits:** max `31` calendar days inclusive per query (`get_doctor_schedule_exceptions` and `get_doctor_available_slots`), max `90`-day preview horizon (`get_doctor_available_slots`), max `365`-day future exception horizon, and `5,000`-slot response ceiling per query.
 - **Future DST Notice:** International DST zones are **not production-ready**. Future international support will require explicit policy rules when converting wall-clock schedule hours across spring-forward nonexistent local times and fall-back ambiguous local hours before widening `clinic_settings_mvp_timezone_check`.
 
@@ -123,14 +123,13 @@ All 5 scheduling RPCs expose `public.*` `SECURITY INVOKER` wrappers calling lock
 
 ---
 
-## 7. Future Phase 3.4 Appointment Booking Compatibility Notice
+## 7. Phase 3.4 Appointment Booking Integration (Live)
 
-**Calculated slots in `get_doctor_available_slots` are live schedule previews only — never held reservations.** Phase 3.4 appointment booking must:
-1. Revalidate effective clinic/doctor/schedule availability inside the serialized booking transaction (never trust client-submitted slot payloads alone).
-2. Store canonical UTC `timestamptz` boundaries alongside clinic/doctor duration and timezone snapshots for historical audit integrity.
-3. Enforce global double-booking exclusion per practitioner across **all** clinic associations (`doctor_profile_id` / `user_id`) without exposing other clinics' patient, clinic, or appointment details.
-4. Protect confirmed future appointments against conflicting schedule edits, exception overrides, or duration changes (requiring explicit conflict resolution/rescheduling workflows).
-5. Support clean booking revalidation with `schedule_version` / slot-boundary verification.
+In Phase 3.4 (`20261225105531_phase_3_4_schedule_protection_rpcs.sql`), calculated slots in `get_doctor_available_slots` remain non-held live previews, while schedule updates and bookings now interlock safely:
+1. `get_doctor_available_slots` filters out slots overlapping existing occupying appointments (`scheduled`, `checked_in`, `in_progress`, `completed`) globally per practitioner (`doctor_profile_id`).
+2. `replace_doctor_weekly_schedule` and `replace_doctor_date_schedule` enforce half-open clinic-local minute **Interval Containment** against active future bookings (`409 BOOKED_APPOINTMENTS_CONFLICT` if any future appointment falls outside the updated weekly hours, restored weekly hours, `full_day_off` date, or custom windows).
+3. `update_clinic_doctor_settings` blocks `appointment_duration` changes with `409 BOOKED_APPOINTMENTS_CONFLICT` while future active appointments exist for that `clinic_doctor_id`.
+4. `create_appointment` revalidates live schedule availability (`clock_timestamp()` + `schedule_version`) under deterministic row and practitioner advisory locks (`doctor_booking`). See [`docs/APPOINTMENTS.md`](./APPOINTMENTS.md).
 
 ---
 

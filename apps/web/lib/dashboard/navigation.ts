@@ -26,6 +26,7 @@ export interface DashboardNavItem {
   disabled?: boolean;
   comingSoon?: boolean;
   requiredPermission?: ClinicPermission;
+  requiredAnyPermission?: readonly ClinicPermission[];
   description?: string;
 }
 
@@ -80,21 +81,19 @@ const RAW_NAV_GROUPS: readonly DashboardNavGroup[] = [
         icon: "staff",
         requiredPermission: "staff.view",
       },
+      {
+        key: "appointments",
+        label: "Appointments",
+        href: "/dashboard/appointments",
+        icon: "appointments",
+        requiredAnyPermission: ["appointments.view", "appointments.view_own"],
+      },
     ],
   },
   {
     id: "clinical-future",
     label: "Clinical Modules — Future",
     items: [
-      {
-        key: "appointments",
-        label: "Appointments",
-        icon: "appointments",
-        disabled: true,
-        comingSoon: true,
-        requiredPermission: "appointments.view",
-        description: "Patient appointment booking and slot scheduling.",
-      },
       {
         key: "queue",
         label: "Live Queue",
@@ -174,8 +173,12 @@ export function getAuthorizedNavGroups(role: ClinicRole): DashboardNavGroup[] {
   for (const group of RAW_NAV_GROUPS) {
     const visibleItems = group.items.filter(
       (item) =>
-        !item.requiredPermission ||
-        hasClinicPermission(role, item.requiredPermission)
+        (!item.requiredPermission ||
+          hasClinicPermission(role, item.requiredPermission)) &&
+        (!item.requiredAnyPermission ||
+          item.requiredAnyPermission.some((perm) =>
+            hasClinicPermission(role, perm)
+          ))
     );
 
     if (visibleItems.length > 0) {
@@ -198,6 +201,12 @@ export function getFutureClinicalModulesForRole(
 }
 
 export function getActiveNavKey(pathname: string): string {
+  if (
+    pathname === "/dashboard/appointments" ||
+    pathname.startsWith("/dashboard/appointments/")
+  ) {
+    return "appointments";
+  }
   if (
     pathname === "/dashboard/patients" ||
     pathname.startsWith("/dashboard/patients/")
@@ -245,6 +254,22 @@ export function getDashboardBreadcrumbs(
 
   const activeKey = getActiveNavKey(pathname);
   switch (activeKey) {
+    case "appointments": {
+      const appointmentsRoot: BreadcrumbSegment = {
+        label: "Appointments",
+        href:
+          pathname === "/dashboard/appointments"
+            ? undefined
+            : buildDashboardHref("/dashboard/appointments", clinicId),
+      };
+      if (pathname === "/dashboard/appointments/new") {
+        return [workspaceRoot, appointmentsRoot, { label: "Book Appointment" }];
+      }
+      if (pathname !== "/dashboard/appointments") {
+        return [workspaceRoot, appointmentsRoot, { label: "Appointment Details" }];
+      }
+      return [workspaceRoot, { label: "Appointments" }];
+    }
     case "patients": {
       const patientsRoot: BreadcrumbSegment = {
         label: "Patients",

@@ -6,6 +6,7 @@ export interface ParsedRpcError {
   details?: string;
   hint?: string;
   retryAfterSeconds?: number;
+  data?: unknown;
 }
 
 export interface ParsedRpcSuccess<TData> {
@@ -58,6 +59,10 @@ export function parseRpcEnvelope<TData>(
       details: typeof errObj.details === "string" ? errObj.details : undefined,
       hint: typeof errObj.hint === "string" ? errObj.hint : undefined,
       retryAfterSeconds,
+      data:
+        errObj.data !== undefined && errObj.data !== null
+          ? errObj.data
+          : undefined,
     };
   }
 
@@ -81,6 +86,10 @@ export function parseRpcEnvelope<TData>(
       retryAfterSeconds:
         typeof dataObj.retry_after_seconds === "number"
           ? dataObj.retry_after_seconds
+          : undefined,
+      data:
+        dataObj.data !== undefined && dataObj.data !== null
+          ? dataObj.data
           : undefined,
     };
   }

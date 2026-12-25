@@ -4,7 +4,7 @@
 
 Doctor CRM implements defense-in-depth across Next.js 16 (App Router), TypeScript, Ant Design 6, and Supabase PostgreSQL 17 (`wlnguubhwjovjoolnrig`):
 
-- **Database as Final Security Boundary:** Row Level Security (RLS) is enabled on all 7 public application tables (`profiles`, `clinics`, `clinic_members`, `clinic_settings`, `clinic_invitations`, `platform_admins`, `audit_logs`). Direct table mutations are revoked across application tables except column-restricted self-profile updates (`profiles(full_name, phone, avatar_url)`), routing business state transitions through thin `public.*` `SECURITY INVOKER` RPC wrappers backed by `private.*` `SECURITY DEFINER` implementations with `SET search_path = ''`.
+- **Database as Final Security Boundary:** Row Level Security (RLS) is enabled on all `13` public application tables (`profiles`, `clinics`, `clinic_members`, `clinic_settings`, `clinic_invitations`, `platform_admins`, `audit_logs`, `doctor_profiles`, `clinic_doctors`, `patients`, `doctor_weekly_availability`, `doctor_schedule_exceptions`, `appointments`) and all `3` private infrastructure tables (`private.rate_limits`, `private.clinic_patient_counters`, `private.clinic_appointment_counters`). Direct table mutations are revoked across application tables except column-restricted self-profile updates (`profiles(full_name, phone, avatar_url)`), routing business state transitions through thin `public.*` `SECURITY INVOKER` RPC wrappers backed by `private.*` `SECURITY DEFINER` implementations with `SET search_path = ''`.
 - **Edge Proxy & SSR Defense:** `apps/web/lib/supabase/proxy.ts` refreshes JWT sessions (`getClaims()`), redirects unauthenticated users away from protected routes, exchanges raw invitation tokens (`?token=`) cleanly into an `HttpOnly` SHA-256 context cookie (`dc_pending_invite`), enforces no-store cache headers on sensitive routes, and issues per-request CSP nonces.
 - **Strict Identity & Tenant Separation:** Authentication identity resides solely in `auth.users`. Clinic-scoped roles live in `clinic_members`; platform roles live separately in `platform_admins`. Future clinical tables will anchor to `clinic_members(clinic_id, id)` (`UNIQUE (clinic_id, id)`) alongside resource-level assigned-doctor RLS policies.
 
@@ -50,7 +50,7 @@ All 15 findings from the Phase 2.5 security audit are tracked below:
 ## 4. Database Privileges & RLS Matrix
 
 ### Schema & Default Privileges
-- Exposed Data API schema: `public` only (`private` schema is not exposed through PostgREST; `anon` has no `USAGE` on `private`).
+- Exposed Data API schema: `public` only (`private` schema is not exposed through PostgREST — verified HTTP `406 PGRST106` on `Accept-Profile` / `Content-Profile: private`; `PUBLIC` and `anon` have zero `USAGE` on `private`, while `authenticated` retains `USAGE` on `private` since Phase 2.1 `20261221231549` solely to allow PostgreSQL `SECURITY INVOKER` RLS policies and `public.*` wrappers to invoke `private.*` predicates and RPC implementations).
 - Future objects created by migration role `postgres` in `public` and `private` default to **no grants** to `PUBLIC`, `anon`, or `authenticated` (`service_role` and `postgres` retained where applicable).
 
 ### Table & Column Access Matrix
@@ -68,7 +68,8 @@ All 15 findings from the Phase 2.5 security audit are tracked below:
 | `public.clinic_doctors` | None | `SELECT` only | Self (`user_id = auth.uid()`), clinic `owner`/`manager`, or active clinic member for active doctors; excludes `platform_admins` | Full (`associate_doctor_with_clinic`, `update_clinic_doctor_*` RPCs) |
 | `public.patients` | None | None *(direct `SELECT`/`INSERT`/`UPDATE`/`DELETE` revoked; RPC-only)* | Defense-in-depth `patients_select_authorized` active (`patients` / `clinic` / eligible member); `platform_admins` excluded | Full (`get_clinic_patients`, `get_clinic_patient_details`, `check_patient_duplicates`, `create_patient`, `update_patient`, `update_patient_status`) |
 | `public.doctor_weekly_availability` & `public.doctor_schedule_exceptions` | None | None *(direct `SELECT`/`INSERT`/`UPDATE`/`DELETE` revoked; RPC-only)* | RLS enabled + restrictive `*_deny_direct` (`anon`, `authenticated`); `platform_admins` excluded | Full (`get_clinic_doctor_schedule`, `replace_doctor_weekly_schedule`, `get_doctor_schedule_exceptions`, `replace_doctor_date_schedule`, `get_doctor_available_slots`) |
-| `private.clinic_patient_counters` | None | None (`private` schema, `REVOKE ALL` + `clinic_patient_counters_deny_all`) | N/A | Full (`next_patient_code`) |
+| `public.appointments` | None | None *(direct `SELECT`/`INSERT`/`UPDATE`/`DELETE` revoked; RPC-only)* | `appointments_select_authorized` active (`appointments` + `clinic` + eligible member + own-doctor scoping); `platform_admins` excluded | Full (`create_appointment`, `get_clinic_appointments`, `get_clinic_appointment_details`, `get_clinic_appointment_summary`; `guard_appointment_invariants()` trigger) |
+| `private.clinic_patient_counters` & `private.clinic_appointment_counters` | None | None (`private` schema, `REVOKE ALL` + `*_deny_all`) | N/A | Full (`next_patient_code`, `next_appointment_code`) |
 | `private.rate_limits` | None | None (`private` schema, `REVOKE ALL` + RLS enabled + restrictive `rate_limits_deny_anon_authenticated` on `anon`, `authenticated`) | N/A (not API-exposed) | Full (`consume_rate_limit`, `cleanup_expired_rate_limits`; no `FORCE ROW LEVEL SECURITY` so `postgres` `SECURITY DEFINER` counters & cleanup continue operating cleanly) |
 
 ---
@@ -130,6 +131,10 @@ And set PostgREST transaction-local HTTP metadata:
 | Available slot calculation (`get_doctor_available_slots`) | `schedule_slots_read` | `<clinic_id>:<auth.uid()>` | 180 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
 | Weekly schedule replacement (`replace_doctor_weekly_schedule`) | `schedule_write` | `<clinic_id>:<auth.uid()>` | 30 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
 | Whole-date exception replacement (`replace_doctor_date_schedule`) | `schedule_exception_write` | `<clinic_id>:<auth.uid()>` | 60 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Staff appointment booking (`create_appointment`) | `appointment_create` | `<clinic_id>:<auth.uid()>` | 60 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
+| Appointment directory read (`get_clinic_appointments`) | `appointment_list_read` | `<clinic_id>:<auth.uid()>` | 120 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
+| Appointment detail read (`get_clinic_appointment_details`) | `appointment_detail_read` | `<clinic_id>:<auth.uid()>` | 90 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
+| Appointment summary read (`get_clinic_appointment_summary`) | `appointment_summary_read` | `<clinic_id>:<auth.uid()>` | 120 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
 
 - **Ordinary Staff Reads Kept Unmetered vs. Sensitive Patient Reads:** `get_clinic_staff_directory` and `get_user_profile_integrity_summary` remain `STABLE` without DB counter writes to avoid write amplification on staff views. In Phase 3.2, patient demographic reads (`get_clinic_patients`, `get_clinic_patient_details`, `check_patient_duplicates`) are intentionally `VOLATILE` and metered in `private.rate_limits` (`120`/`90`/`60` per `600s`) to curb tenant-wide PII enumeration while avoiding blocking normal front-desk workflows; production CDN/WAF edge IP/ASN throttling remains required for anonymous/public endpoints.
 - **Fixed-Window Boundary Burst Limitation:** Fixed tumbling epoch windows allow up to `2x` limit across a window boundary edge (e.g., at `t = 59s` and `t = 61s`). Accepted as a low-complexity MVP trade-off.
@@ -211,7 +216,7 @@ Planned architectural controls before launching Phase 3+ patient/clinical module
 
 ## 12. Production Deployment Checklist (Remaining Pre-Launch Blockers)
 
-- [x] Phase 2.5 database hardening & rate-limiting migrations applied (`20261222171527`, `20261222172703`, `20261222174322`) and Phase 3.3 scheduling & duration optimistic-concurrency migrations applied (`20261224143211`, `20261224192111`)
+- [x] Phase 2.5 database hardening & rate-limiting migrations applied (`20261222171527`, `20261222172703`, `20261222174322`), Phase 3.3 scheduling & duration optimistic-concurrency migrations applied (`20261224143211`, `20261224192111`), and Phase 3.4 appointment management migrations applied (`20261225104854`, `20261225105531`, `20261225105922`, `20261225111905`, `20261225112033`)
 - [x] Fail-closed `SITE_URL` / `NEXT_PUBLIC_SITE_URL` production origin enforcement & security headers deployed (`CSP` in `Report-Only`)
 - [x] `npm audit` & `npm audit --omit=dev` clean (`0` vulnerabilities) and `npx turbo run lint check-types build --force` passing
 - [ ] **Configure Custom SMTP (Resend) & verify real inbox delivery** for signup, verification resend, and password recovery links

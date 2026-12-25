@@ -68,6 +68,15 @@ import {
   upsertUnsavedGuard,
 } from "@/lib/navigation/unsaved-guard";
 import {
+  formatClinicDateLabel,
+  formatClinicTimeRange,
+  formatCurrencyAmount,
+  resolveBookingIdempotencyKey,
+  validateAppointmentDirectoryFilterInput,
+  validateCreateAppointmentInput,
+} from "@/lib/appointments/validation";
+import {
+  hasAnyClinicPermission,
   hasClinicPermission,
   hasPlatformPermission,
   isInvitableClinicRole,
@@ -375,6 +384,33 @@ describe("Role-based dashboard navigation", () => {
     );
     const ownerKeys = getAuthorizedNavGroups("owner").flatMap((g) => g.items.map((i) => i.key));
     assert.ok(ownerKeys.includes("doctors"));
+    assert.ok(ownerKeys.includes("appointments"));
+    const doctorKeys = getAuthorizedNavGroups("doctor").flatMap((g) => g.items.map((i) => i.key));
+    assert.ok(doctorKeys.includes("appointments"));
+    assert.equal(getActiveNavKey("/dashboard/appointments"), "appointments");
+    assert.equal(
+      getActiveNavKey("/dashboard/appointments/new"),
+      "appointments"
+    );
+    assert.equal(
+      getActiveNavKey("/dashboard/appointments/148ab189-cb18-477f-be56-5ca31ebc3770"),
+      "appointments"
+    );
+    assert.equal(
+      getDashboardBreadcrumbs("/dashboard/appointments", "c1").at(-1)?.label,
+      "Appointments"
+    );
+    assert.equal(
+      getDashboardBreadcrumbs("/dashboard/appointments/new", "c1").at(-1)?.label,
+      "Book Appointment"
+    );
+    assert.equal(
+      getDashboardBreadcrumbs(
+        "/dashboard/appointments/148ab189-cb18-477f-be56-5ca31ebc3770",
+        "c1"
+      ).at(-1)?.label,
+      "Appointment Details"
+    );
     assert.equal(getInitials("Dr. Aditi Sharma"), "DS");
     assert.equal(getInitials("Ajmal"), "AJ");
     assert.equal(getInitials(""), "DC");
@@ -872,5 +908,259 @@ describe("Reusable unsaved navigation guard registry", () => {
       }),
       false
     );
+  });
+});
+
+describe("Phase 3.4 appointment RBAC, validation, idempotency, and race safety", () => {
+  it("enforces fine-grained appointment permissions and eliminates placeholder appointments.manage", () => {
+    for (const role of ["owner", "manager", "receptionist"] as const) {
+      assert.equal(hasClinicPermission(role, "appointments.view"), true);
+      assert.equal(hasClinicPermission(role, "appointments.create"), true);
+      assert.equal(hasClinicPermission(role, "appointments.contact.view"), true);
+      assert.equal(hasClinicPermission(role, "appointments.view_own"), false);
+    }
+
+    assert.equal(hasClinicPermission("doctor", "appointments.view"), false);
+    assert.equal(hasClinicPermission("doctor", "appointments.create"), false);
+    assert.equal(hasClinicPermission("doctor", "appointments.contact.view"), false);
+    assert.equal(hasClinicPermission("doctor", "appointments.view_own"), true);
+    assert.equal(
+      hasAnyClinicPermission("doctor", [
+        "appointments.view",
+        "appointments.view_own",
+      ]),
+      true
+    );
+  });
+
+  it("extracts FEE_CHANGED structured data payloads cleanly from PostgREST error envelopes", () => {
+    const feeErr = parseRpcEnvelope(null, {
+      status: 409,
+      code: "FEE_CHANGED",
+      message: "Consultation fee changed.",
+      data: {
+        current_fee: 750,
+        currency: "INR",
+        appointment_duration_minutes: 15,
+        schedule_version: 4,
+      },
+    });
+    assert.equal(feeErr.ok, false);
+    if (!feeErr.ok) {
+      assert.equal(feeErr.code, "FEE_CHANGED");
+      assert.deepEqual(feeErr.data, {
+        current_fee: 750,
+        currency: "INR",
+        appointment_duration_minutes: 15,
+        schedule_version: 4,
+      });
+    }
+  });
+
+  it("validates appointment booking inputs, 31-day directory ranges, and idempotency key lifecycle", () => {
+    const validId = "148ab189-cb18-477f-be56-5ca31ebc3770";
+    const patientId = "248ab189-cb18-477f-be56-5ca31ebc3771";
+    const doctorId = "348ab189-cb18-477f-be56-5ca31ebc3772";
+    const idemId = "448ab189-cb18-477f-be56-5ca31ebc3773";
+
+    const okCreate = validateCreateAppointmentInput({
+      clinicId: validId,
+      patientId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-10T03:30:00Z",
+      expectedScheduleVersion: 2,
+      idempotencyKey: idemId,
+      expectedConsultationFee: 500,
+    });
+    assert.equal(okCreate.ok, true);
+
+    const okZeroFeeCreate = validateCreateAppointmentInput({
+      clinicId: validId,
+      patientId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-10T03:30:00Z",
+      expectedScheduleVersion: 2,
+      idempotencyKey: idemId,
+      expectedConsultationFee: 0,
+    });
+    assert.equal(okZeroFeeCreate.ok, true);
+
+    const missingFeeCreate = validateCreateAppointmentInput({
+      clinicId: validId,
+      patientId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-10T03:30:00Z",
+      expectedScheduleVersion: 2,
+      idempotencyKey: idemId,
+      expectedConsultationFee: undefined as unknown as number,
+    });
+    assert.equal(missingFeeCreate.ok, false);
+    if (!missingFeeCreate.ok) {
+      assert.ok(missingFeeCreate.fieldErrors.expectedConsultationFee);
+    }
+
+    const badCreate = validateCreateAppointmentInput({
+      clinicId: validId,
+      patientId,
+      clinicDoctorId: doctorId,
+      startAt: "not-a-timestamp",
+      expectedScheduleVersion: 0,
+      idempotencyKey: idemId,
+      expectedConsultationFee: -1,
+    });
+    assert.equal(badCreate.ok, false);
+
+    const rangeOk = validateAppointmentDirectoryFilterInput({
+      clinicId: validId,
+      startDate: "2027-01-01",
+      endDate: "2027-01-31",
+    });
+    assert.equal(rangeOk.ok, true);
+
+    const rangeTooWide = validateAppointmentDirectoryFilterInput({
+      clinicId: validId,
+      startDate: "2027-01-01",
+      endDate: "2027-02-01",
+    });
+    assert.equal(rangeTooWide.ok, false);
+
+    const unpairedCursor = validateAppointmentDirectoryFilterInput({
+      clinicId: validId,
+      cursorStartAt: "2027-01-01T00:00:00Z",
+      cursorId: null,
+    });
+    assert.equal(unpairedCursor.ok, false);
+
+    let seq = 0;
+    const gen = () => `key-${++seq}`;
+    const fp1 = {
+      clinicId: validId,
+      patientId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-10T03:30:00.000Z",
+      expectedScheduleVersion: 2,
+      expectedConsultationFee: 500,
+    };
+    const k1 = resolveBookingIdempotencyKey({
+      previousKey: null,
+      previousSelection: null,
+      nextSelection: fp1,
+      generateKey: gen,
+    });
+    assert.equal(k1, "key-1");
+
+    // Unchanged selection (including confirmed fee) preserves key across retry
+    const kRetry = resolveBookingIdempotencyKey({
+      previousKey: k1,
+      previousSelection: fp1,
+      nextSelection: fp1,
+      generateKey: gen,
+    });
+    assert.equal(kRetry, "key-1");
+
+    // Fee change rotates key automatically
+    const kFeeMismatch = resolveBookingIdempotencyKey({
+      previousKey: k1,
+      previousSelection: fp1,
+      nextSelection: { ...fp1, expectedConsultationFee: 750 },
+      generateKey: gen,
+    });
+    assert.equal(kFeeMismatch, "key-2");
+
+    // Slot change rotates key
+    const kSlotChange = resolveBookingIdempotencyKey({
+      previousKey: kFeeMismatch,
+      previousSelection: { ...fp1, expectedConsultationFee: 750 },
+      nextSelection: {
+        ...fp1,
+        expectedConsultationFee: 750,
+        startAt: "2027-01-10T04:00:00.000Z",
+      },
+      generateKey: gen,
+    });
+    assert.equal(kSlotChange, "key-3");
+
+    // FEE_CHANGED forced confirmation rotates key
+    const kFeeConfirm = resolveBookingIdempotencyKey({
+      previousKey: kSlotChange,
+      previousSelection: {
+        ...fp1,
+        expectedConsultationFee: 750,
+        startAt: "2027-01-10T04:00:00.000Z",
+      },
+      nextSelection: {
+        ...fp1,
+        expectedConsultationFee: 750,
+        startAt: "2027-01-10T04:00:00.000Z",
+      },
+      forceRotate: true,
+      generateKey: gen,
+    });
+    assert.equal(kFeeConfirm, "key-4");
+
+    assert.ok(formatCurrencyAmount(500, "INR").includes("500"));
+    assert.ok(formatClinicDateLabel("2027-01-10", "Asia/Kolkata").includes("2027"));
+    assert.ok(
+      formatClinicTimeRange(
+        "2027-01-10T03:30:00Z",
+        "2027-01-10T03:45:00Z",
+        "Asia/Kolkata"
+      ).includes("9:00")
+    );
+  });
+
+  it("ignores delayed out-of-order booking patient search, slot fetch, and post-unmount responses", async () => {
+    function createDeferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    const coordinator = createScopedAsyncCoordinator("clinic-a", "doc-1");
+    let visiblePatients: string[] = [];
+    let visibleSlots: string[] = [];
+
+    // 1. Out-of-order patient search responses
+    const slowSearch = createDeferred<string[]>();
+    const fastSearch = createDeferred<string[]>();
+    const tSearch1 = coordinator.begin("patient-search");
+    const pSearch1 = slowSearch.promise.then((rows) => {
+      if (coordinator.isCurrent(tSearch1)) visiblePatients = rows;
+    });
+    const tSearch2 = coordinator.begin("patient-search");
+    const pSearch2 = fastSearch.promise.then((rows) => {
+      if (coordinator.isCurrent(tSearch2)) visiblePatients = rows;
+    });
+
+    fastSearch.resolve(["PAT-000002"]);
+    await pSearch2;
+    slowSearch.resolve(["PAT-000001"]);
+    await pSearch1;
+    assert.deepEqual(visiblePatients, ["PAT-000002"]);
+
+    // 2. Doctor slot fetch superseded by doctor/clinic switch and unmount
+    const slowDoc1Slots = createDeferred<string[]>();
+    const tSlot1 = coordinator.begin("slots");
+    const pSlot1 = slowDoc1Slots.promise.then((s) => {
+      if (coordinator.isCurrent(tSlot1)) visibleSlots = s;
+    });
+
+    coordinator.setScope("clinic-b", "doc-9");
+    visibleSlots = ["11:00"];
+    slowDoc1Slots.resolve(["09:00"]);
+    await pSlot1;
+    assert.deepEqual(visibleSlots, ["11:00"]);
+
+    const beforeUnmount = createDeferred<string[]>();
+    const tSlot2 = coordinator.begin("slots");
+    const pSlot2 = beforeUnmount.promise.then((s) => {
+      if (coordinator.isCurrent(tSlot2)) visibleSlots = s;
+    });
+    coordinator.dispose();
+    beforeUnmount.resolve(["14:00"]);
+    await pSlot2;
+    assert.deepEqual(visibleSlots, ["11:00"]);
   });
 });

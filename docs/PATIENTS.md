@@ -44,8 +44,9 @@ This document describes the database schema, identifier generation, privacy & au
 - `patients_clinic_status_created_idx (clinic_id, status, created_at DESC, id DESC)`: Keyset pagination directory scan (`EXPLAIN (COSTS OFF)` verified index-only/index scan plan without `Sort` or `Seq Scan`).
 - `patients_clinic_lower_name_idx (clinic_id, lower(full_name) text_pattern_ops)` and `patients_clinic_phone_idx (clinic_id, phone) WHERE phone IS NOT NULL` and `patients_clinic_dob_idx (clinic_id, date_of_birth) WHERE date_of_birth IS NOT NULL`: Support case-insensitive prefix/substring directory search and duplicate candidate checks safely (`pg_trgm` is not enabled in the current database).
 
-### Retention & `ON DELETE RESTRICT` Implications
+### Retention, Archival Continuity with Appointments & `ON DELETE RESTRICT`
 - `clinics`, `created_by`, and `updated_by` foreign keys specify `ON DELETE RESTRICT`, while `archived_by` specifies `ON DELETE SET NULL`.
+- Phase 3.4 (`public.appointments`) references `public.patients(clinic_id, id)` with `ON DELETE RESTRICT`. Archiving a patient preserves existing historical and scheduled appointments cleanly (displaying an `"Archived patient"` warning in appointment directory/detail views without auto-deleting bookings), while `create_appointment` rejects booking new appointments for archived patients (`409 INVALID_STATE`). See [`docs/APPOINTMENTS.md`](./APPOINTMENTS.md).
 - Deleting a staff user profile or clinic that has created/updated patients requires an explicit future retention/anonymization migration or clinic archival rather than direct `DELETE` against `auth.users` or `clinics`.
 
 ---

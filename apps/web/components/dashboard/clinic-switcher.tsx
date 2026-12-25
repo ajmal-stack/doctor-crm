@@ -80,10 +80,55 @@ export function ClinicSwitcher({
           membership.role,
           "staff.view"
         );
-        const destinationPath =
-          currentPath.startsWith("/dashboard/staff") && !canAccessStaffOnTarget
-            ? "/dashboard"
-            : currentPath;
+        const canViewAppointmentsOnTarget =
+          hasClinicPermission(membership.role, "appointments.view") ||
+          hasClinicPermission(membership.role, "appointments.view_own");
+        const canCreateAppointmentOnTarget = hasClinicPermission(
+          membership.role,
+          "appointments.create"
+        );
+        const canViewPatientsOnTarget = hasClinicPermission(
+          membership.role,
+          "patients.view"
+        );
+        const canViewDoctorsOnTarget = hasClinicPermission(
+          membership.role,
+          "doctors.view"
+        );
+        const canViewSchedulesOnTarget = hasClinicPermission(
+          membership.role,
+          "schedules.view"
+        );
+
+        let destinationPath = currentPath;
+        if (currentPath.startsWith("/dashboard/staff") && !canAccessStaffOnTarget) {
+          destinationPath = "/dashboard";
+        } else if (currentPath.startsWith("/dashboard/appointments/new")) {
+          if (canCreateAppointmentOnTarget) {
+            destinationPath = "/dashboard/appointments/new";
+          } else if (canViewAppointmentsOnTarget) {
+            destinationPath = "/dashboard/appointments";
+          } else {
+            destinationPath = "/dashboard";
+          }
+        } else if (currentPath.startsWith("/dashboard/appointments")) {
+          destinationPath = canViewAppointmentsOnTarget
+            ? "/dashboard/appointments"
+            : "/dashboard";
+        } else if (currentPath.startsWith("/dashboard/patients/")) {
+          destinationPath = canViewPatientsOnTarget
+            ? "/dashboard/patients"
+            : "/dashboard";
+        } else if (currentPath.startsWith("/dashboard/doctors/")) {
+          destinationPath = canViewDoctorsOnTarget
+            ? "/dashboard/doctors"
+            : "/dashboard";
+        } else if (currentPath.startsWith("/dashboard/schedules/")) {
+          destinationPath = canViewSchedulesOnTarget
+            ? "/dashboard/schedules"
+            : "/dashboard";
+        }
+
         const targetHref = buildDashboardHref(
           destinationPath,
           membership.clinic_id

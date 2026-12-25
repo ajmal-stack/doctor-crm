@@ -115,41 +115,76 @@ export function OverviewView({
           />
         }
         actions={
-          canViewStaff ? (
-            <Link href={buildDashboardHref("/dashboard/staff", clinic.id)}>
-              <Button type="primary" icon={<TeamOutlined />}>
-                {hasClinicPermission(role, "staff.invite")
-                  ? "Manage Staff"
-                  : "View Staff Directory"}
-              </Button>
-            </Link>
-          ) : (
-            <Link href={buildDashboardHref("/dashboard/clinic", clinic.id)}>
-              <Button type="default" icon={<BankOutlined />}>
-                View Clinic Details
-              </Button>
-            </Link>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {hasClinicPermission(role, "appointments.create") ? (
+              <Link href={buildDashboardHref("/dashboard/appointments/new", clinic.id)}>
+                <Button type="primary" icon={<CalendarOutlined />}>
+                  Book Appointment
+                </Button>
+              </Link>
+            ) : null}
+            {canViewStaff ? (
+              <Link href={buildDashboardHref("/dashboard/staff", clinic.id)}>
+                <Button
+                  type={
+                    hasClinicPermission(role, "appointments.create")
+                      ? "default"
+                      : "primary"
+                  }
+                  icon={<TeamOutlined />}
+                >
+                  {hasClinicPermission(role, "staff.invite")
+                    ? "Manage Staff"
+                    : "View Staff Directory"}
+                </Button>
+              </Link>
+            ) : (
+              <Link href={buildDashboardHref("/dashboard/clinic", clinic.id)}>
+                <Button type="default" icon={<BankOutlined />}>
+                  View Clinic Details
+                </Button>
+              </Link>
+            )}
+          </div>
         }
       />
 
       <section aria-label="Workspace summary metrics">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {metrics.appointmentsTodayCount !== null ? (
+            <StatCard
+              label={
+                metrics.appointmentsScope === "own"
+                  ? "My Appointments Today"
+                  : "Today's Appointments"
+              }
+              value={metrics.appointmentsTodayCount}
+              hint={
+                metrics.appointmentsUpcoming7DaysCount !== null
+                  ? `${metrics.appointmentsUpcoming7DaysCount} scheduled next 7 days`
+                  : "View appointment schedule"
+              }
+              icon={<CalendarOutlined />}
+              tone="teal"
+              href={buildDashboardHref("/dashboard/appointments", clinic.id)}
+            />
+          ) : (
+            <StatCard
+              label="Your Role"
+              value={getClinicRoleLabel(role)}
+              hint={`Membership: ${getMemberStatusLabel(membershipStatus)}`}
+              icon={<IdcardOutlined />}
+              tone="navy"
+            />
+          )}
+
           <StatCard
             label="Clinic Status"
             value={clinicStatusLabel}
-            hint={`Workspace /${clinic.slug}`}
+            hint={`/${clinic.slug} · Role: ${getClinicRoleLabel(role)}`}
             icon={<SafetyCertificateOutlined />}
-            tone="teal"
-            href={buildDashboardHref("/dashboard/clinic", clinic.id)}
-          />
-
-          <StatCard
-            label="Your Role"
-            value={getClinicRoleLabel(role)}
-            hint={`Membership: ${getMemberStatusLabel(membershipStatus)}`}
-            icon={<IdcardOutlined />}
             tone="navy"
+            href={buildDashboardHref("/dashboard/clinic", clinic.id)}
           />
 
           {canViewStaff && metrics.activeStaffCount !== null ? (
@@ -160,6 +195,19 @@ export function OverviewView({
               icon={<TeamOutlined />}
               tone="teal"
               href={buildDashboardHref("/dashboard/staff", clinic.id)}
+            />
+          ) : metrics.appointmentsUpcoming7DaysCount !== null ? (
+            <StatCard
+              label={
+                metrics.appointmentsScope === "own"
+                  ? "My Upcoming (7 Days)"
+                  : "Upcoming (7 Days)"
+              }
+              value={metrics.appointmentsUpcoming7DaysCount}
+              hint="Scheduled clinic consultations"
+              icon={<CalendarOutlined />}
+              tone="slate"
+              href={buildDashboardHref("/dashboard/appointments", clinic.id)}
             />
           ) : (
             <StatCard
@@ -185,7 +233,7 @@ export function OverviewView({
               tone={metrics.pendingInvitationsCount > 0 ? "amber" : "slate"}
               href={buildDashboardHref("/dashboard/staff", clinic.id)}
             />
-          ) : role === "manager" ? (
+          ) : (
             <StatCard
               label="Default Slot Duration"
               value={durationLabel}
@@ -193,15 +241,6 @@ export function OverviewView({
               icon={<ClockCircleOutlined />}
               tone="slate"
               href={buildDashboardHref("/dashboard/clinic", clinic.id)}
-            />
-          ) : (
-            <StatCard
-              label="Profile Contact"
-              value={profile.phone ? "Configured" : "Not Added"}
-              hint="Manage your name, phone, and avatar"
-              icon={<UserOutlined />}
-              tone="slate"
-              href={buildDashboardHref("/dashboard/profile", clinic.id)}
             />
           )}
         </div>
@@ -295,6 +334,25 @@ export function OverviewView({
           className="lg:col-span-2"
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+            {hasClinicPermission(role, "appointments.view") ||
+            hasClinicPermission(role, "appointments.view_own") ? (
+              <QuickActionCard
+                title="Appointments"
+                description={
+                  hasClinicPermission(role, "appointments.create")
+                    ? "View scheduled visits and book confirmed consultation slots."
+                    : "Review your upcoming booked consultation appointments."
+                }
+                href={buildDashboardHref("/dashboard/appointments", clinic.id)}
+                icon={<CalendarOutlined />}
+                actionLabel={
+                  hasClinicPermission(role, "appointments.create")
+                    ? "Open appointments"
+                    : "View my schedule"
+                }
+              />
+            ) : null}
+
             {hasClinicPermission(role, "patients.view") ? (
               <QuickActionCard
                 title="Patients"

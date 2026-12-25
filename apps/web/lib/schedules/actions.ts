@@ -34,6 +34,8 @@ export interface ScheduleActionResult<T = undefined> {
     | "FORBIDDEN"
     | "VALIDATION_ERROR"
     | "OVERLAP_CONFLICT"
+    | "BOOKED_APPOINTMENTS_CONFLICT"
+    | "CONCURRENCY_CONFLICT"
     | "STALE_WRITE"
     | "INVALID_STATE"
     | "NOT_FOUND"
@@ -69,6 +71,18 @@ function mapScheduleActionFailure<T>(
       return { ok: false, code: "FORBIDDEN", message: baseMessage };
     case "OVERLAP_CONFLICT":
       return { ok: false, code: "OVERLAP_CONFLICT", message: baseMessage };
+    case "BOOKED_APPOINTMENTS_CONFLICT":
+      return {
+        ok: false,
+        code: "BOOKED_APPOINTMENTS_CONFLICT",
+        message: baseMessage,
+      };
+    case "CONCURRENCY_CONFLICT":
+      return {
+        ok: false,
+        code: "CONCURRENCY_CONFLICT",
+        message: baseMessage,
+      };
     case "STALE_WRITE":
       return { ok: false, code: "STALE_WRITE", message: baseMessage };
     case "INVALID_STATE":

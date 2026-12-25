@@ -7,6 +7,8 @@ export type InvitationStatus = Enums<"invitation_status">;
 export type PatientStatus = Enums<"patient_status">;
 export type PatientGender = Enums<"patient_gender">;
 export type PatientContactRelation = Enums<"patient_contact_relation">;
+export type AppointmentStatus = Enums<"appointment_status">;
+export type AppointmentBookingSource = Enums<"appointment_booking_source">;
 export type InvitableClinicRole = "manager" | "doctor" | "receptionist";
 
 export const CLINIC_ROLES: readonly ClinicRole[] = [
@@ -45,7 +47,9 @@ export const CLINIC_PERMISSIONS = [
   "doctors.configure",
   "doctors.status.update",
   "appointments.view",
-  "appointments.manage",
+  "appointments.view_own",
+  "appointments.create",
+  "appointments.contact.view",
   "patients.view",
   "patients.contact.view",
   "patients.register",
@@ -100,7 +104,8 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "doctors.configure",
     "doctors.status.update",
     "appointments.view",
-    "appointments.manage",
+    "appointments.create",
+    "appointments.contact.view",
     "patients.view",
     "patients.contact.view",
     "patients.register",
@@ -123,7 +128,8 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "doctors.view",
     "doctors.history.view",
     "appointments.view",
-    "appointments.manage",
+    "appointments.create",
+    "appointments.contact.view",
     "patients.view",
     "patients.contact.view",
     "patients.register",
@@ -143,7 +149,7 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "doctors.view",
     "doctor_profile.create_self",
     "doctor_profile.edit_own",
-    "appointments.view",
+    "appointments.view_own",
     "patients.view",
     "clinical_records.access",
     "schedules.view",
@@ -155,7 +161,8 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "staff.self.view",
     "doctors.view",
     "appointments.view",
-    "appointments.manage",
+    "appointments.create",
+    "appointments.contact.view",
     "patients.view",
     "patients.contact.view",
     "patients.register",
@@ -184,6 +191,13 @@ export function hasClinicPermission(
     return false;
   }
   return ROLE_PERMISSION_MATRIX[role].has(permission);
+}
+
+export function hasAnyClinicPermission(
+  role: ClinicRole | null | undefined,
+  permissions: readonly ClinicPermission[]
+): boolean {
+  return permissions.some((permission) => hasClinicPermission(role, permission));
 }
 
 export function getPermissionsForClinicRole(
@@ -297,5 +311,35 @@ export function getPatientContactRelationLabel(
       return "Other";
     default:
       return "Not specified";
+  }
+}
+
+export function getAppointmentStatusLabel(status: AppointmentStatus): string {
+  switch (status) {
+    case "scheduled":
+      return "Scheduled";
+    case "checked_in":
+      return "Checked In";
+    case "in_progress":
+      return "In Progress";
+    case "completed":
+      return "Completed";
+    case "cancelled":
+      return "Cancelled";
+    case "no_show":
+      return "No Show";
+  }
+}
+
+export function getAppointmentBookingSourceLabel(
+  source: AppointmentBookingSource
+): string {
+  switch (source) {
+    case "staff":
+      return "Staff Desk";
+    case "walk_in":
+      return "Walk-In";
+    case "online":
+      return "Online";
   }
 }

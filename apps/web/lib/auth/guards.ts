@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import {
   type ClinicPermission,
   type ClinicRole,
+  hasAnyClinicPermission,
   hasClinicPermission,
 } from "@/lib/rbac/permissions";
 import { createClient } from "@/lib/supabase/server";
@@ -404,6 +405,21 @@ export async function authorizeClinicPermission(
 > {
   const context = await requireActiveClinicMembership(nextPath, clinicId);
   if (!hasClinicPermission(context.role, permission)) {
+    return { authorized: false, context };
+  }
+  return { authorized: true, context };
+}
+
+export async function authorizeClinicAnyPermission(
+  permissions: readonly ClinicPermission[],
+  nextPath = "/dashboard",
+  clinicId?: string | null
+): Promise<
+  | { authorized: true; context: ActiveClinicContext }
+  | { authorized: false; context: ActiveClinicContext }
+> {
+  const context = await requireActiveClinicMembership(nextPath, clinicId);
+  if (!hasAnyClinicPermission(context.role, permissions)) {
     return { authorized: false, context };
   }
   return { authorized: true, context };

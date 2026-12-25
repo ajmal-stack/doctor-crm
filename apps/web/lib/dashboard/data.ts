@@ -1,7 +1,11 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { Database } from "@doctor-crm/database";
 import type { ClinicSummary } from "@/lib/auth/clinic-context";
-import { type ClinicRole, hasClinicPermission } from "@/lib/rbac/permissions";
+import {
+  type ClinicRole,
+  hasAnyClinicPermission,
+  hasClinicPermission,
+} from "@/lib/rbac/permissions";
 
 export interface UserProfileRecord {
   id: string;
@@ -15,6 +19,9 @@ export interface UserProfileRecord {
 export interface OverviewMetrics {
   activeStaffCount: number | null;
   pendingInvitationsCount: number | null;
+  appointmentsTodayCount: number | null;
+  appointmentsUpcoming7DaysCount: number | null;
+  appointmentsScope: "clinic" | "own" | null;
 }
 
 export interface SetupChecklistItem {
@@ -66,8 +73,12 @@ export async function loadAuthorizedOverviewMetrics(
 ): Promise<OverviewMetrics> {
   const canViewStaff = hasClinicPermission(role, "staff.view");
   const canViewInvitations = hasClinicPermission(role, "staff.invitation.view");
+  const canViewAppointments = hasAnyClinicPermission(role, [
+    "appointments.view",
+    "appointments.view_own",
+  ]);
 
-  const [staffResult, invitesResult] = await Promise.all([
+  const [staffResult, invitesResult, appointmentsResult] = await Promise.all([
     canViewStaff
       ? supabase
           .from("clinic_members")
@@ -83,7 +94,20 @@ export async function loadAuthorizedOverviewMetrics(
           .eq("status", "pending")
           .gt("expires_at", new Date().toISOString())
       : Promise.resolve({ count: null, error: null }),
+    canViewAppointments
+      ? supabase.rpc("get_clinic_appointment_summary", {
+          p_clinic_id: clinicId,
+        })
+      : Promise.resolve({ data: null, error: null }),
   ]);
+
+  const summaryRow =
+    canViewAppointments &&
+    !appointmentsResult.error &&
+    Array.isArray(appointmentsResult.data) &&
+    appointmentsResult.data.length > 0
+      ? appointmentsResult.data[0]
+      : null;
 
   return {
     activeStaffCount:
@@ -96,6 +120,16 @@ export async function loadAuthorizedOverviewMetrics(
       typeof invitesResult.count === "number"
         ? invitesResult.count
         : null,
+    appointmentsTodayCount: summaryRow ? summaryRow.today_total : null,
+    appointmentsUpcoming7DaysCount: summaryRow
+      ? summaryRow.upcoming_7_days_scheduled
+      : null,
+    appointmentsScope:
+      summaryRow?.scope === "own"
+        ? "own"
+        : summaryRow?.scope === "clinic"
+          ? "clinic"
+          : null,
   };
 }
 
