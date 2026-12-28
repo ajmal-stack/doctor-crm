@@ -40,7 +40,7 @@ Multi-tenant healthcare SaaS application designed initially for single-doctor cl
 ├── docs/                            # Architecture, RBAC, security, QA, and module documentation
 ├── supabase/
 │   ├── config.jsonc                 # Local Supabase CLI project config (project_id: CRM_HeathTech)
-│   └── migrations/                  # Incremental timestamped PostgreSQL migrations (55 applied)
+│   └── migrations/                  # Incremental timestamped PostgreSQL migrations (56 applied)
 ├── package.json
 └── turbo.json
 ```

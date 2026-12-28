@@ -1403,13 +1403,15 @@ export function PublicOnlineBookingView({
                     }
                     title={confirmFeedback.title}
                     description={
-                      <div className="space-y-2">
+                      <div className="min-w-0 space-y-2">
                         <p className="m-0 text-xs">{confirmFeedback.description}</p>
                         {confirmFeedback.code === "FEE_CHANGED" &&
                         confirmFeedback.feeChanged ? (
                           <Button
                             type="primary"
                             size="small"
+                            block
+                            className="!h-auto !whitespace-normal !py-1.5 text-center leading-snug"
                             loading={isConfirming}
                             onClick={() => {
                               const nextFee = confirmFeedback.feeChanged!;
@@ -1446,7 +1448,7 @@ export function PublicOnlineBookingView({
                         ) : null}
                       </div>
                     }
-                    className="rounded-lg"
+                    className="min-w-0 overflow-hidden rounded-lg"
                   />
                 ) : null}
 

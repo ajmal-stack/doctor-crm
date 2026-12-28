@@ -33,6 +33,19 @@
   outline-offset: 2px;
 }
 
+.ant-input-affix-wrapper:has(.ant-input:focus-visible) {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.ant-input-affix-wrapper .ant-input:focus-visible {
+  outline: none;
+}
+
+.ant-input-affix-wrapper .ant-input-prefix {
+  margin-inline-end: 8px;
+}
+
 .dc-skip-link {
   position: absolute;
   left: -9999px;

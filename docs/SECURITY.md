@@ -136,14 +136,14 @@ And set PostgREST transaction-local HTTP metadata:
 | Appointment directory read (`get_clinic_appointments`) | `appointment_list_read` | `<clinic_id>:<auth.uid()>` | 120 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
 | Appointment detail read (`get_clinic_appointment_details`) | `appointment_detail_read` | `<clinic_id>:<auth.uid()>` | 90 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
 | Appointment summary read (`get_clinic_appointment_summary`) | `appointment_summary_read` | `<clinic_id>:<auth.uid()>` | 120 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
-| Public clinic profile (`get_public_clinic_booking_profile`) | `public_anon_profile_read` | `'anon_profile:' \|\| slug` | 300 requests | 60s (1m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
+| Public clinic profile (`get_public_clinic_booking_profile`) | `public_anon_profile_read` | `v_clinic.id::text` | 300 requests | 60s (1m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
 | Public invalid slug guard (`get_public_clinic_booking_profile` / `_slots`) | `public_invalid_slug` | `'invalid_slug_lookup'` *(constant cardinality guard)* | 120 requests | 60s (1m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
-| Public anon slot lookup (`get_public_doctor_available_slots`) | `public_anon_slots_read` | `'anon_slots:' \|\| slug \|\| ':' \|\| doctor_id` | 600 requests | 60s (1m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
-| Authenticated public slot lookup (`get_public_doctor_available_slots`) | `public_user_slots_read` | `auth.uid() \|\| ':' \|\| slug` | 60 requests | 60s (1m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
+| Public anon slot lookup (`get_public_doctor_available_slots`) | `public_anon_slots_read` | `v_clinic.id::text` | 600 requests | 60s (1m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
+| Authenticated public slot lookup (`get_public_doctor_available_slots`) | `public_user_slots_read` | `<clinic_id>:<auth.uid()>` | 60 requests | 60s (1m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
 | Online linked patients list (`get_my_online_booking_patients`) | `online_patient_list_read` | `<clinic_id>:<auth.uid()>` | 60 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
 | Online appointment create (`create_online_appointment`, per clinic) | `online_appointment_create` | `<clinic_id>:<auth.uid()>` | 10 attempts | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
 | Online appointment create (`create_online_appointment`, global account) | `online_appointment_create_global` | `auth.uid()` | 20 attempts | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
-| Online confirmation read (`get_my_online_appointment_details*`) | `online_detail_read` | `auth.uid()` | 90 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
+| Online confirmation read (`get_my_online_appointment_details*`) | `online_detail_read` | `<clinic_id>:<auth.uid()>` | 90 requests | 600s (10m) | `VOLATILE TABLE`; `SQLSTATE 'PGRST'` HTTP 429 + `Retry-After` |
 | Clinic online settings write (`update_clinic_online_booking_settings`) | `clinic_settings_write` | `<clinic_id>:<auth.uid()>` | 20 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
 | Patient portal enrollment (`enroll_patient_portal_account`) | `account_portal_enroll` | `auth.uid()` | 20 operations | 600s (10m) | `RETURNS jsonb` + `response.status=429` + `Retry-After` |
 
@@ -227,11 +227,11 @@ Planned architectural controls before launching Phase 3+ patient/clinical module
 
 ## 12. Production Deployment Checklist (Remaining Pre-Launch Blockers)
 
-- [x] Phase 2.5–3.5 database migrations applied (`55/55` synchronized), keeping `private.platform_feature_flags.online_booking_launch_enabled = false` until public launch gates below are cleared ([`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md))
+- [x] Phase 2.5–3.5 database migrations applied (`56/56` synchronized), keeping `private.platform_feature_flags.online_booking_launch_enabled = false` until public launch gates below are cleared ([`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md))
 - [x] Fail-closed `SITE_URL` / `NEXT_PUBLIC_SITE_URL` production origin enforcement & security headers deployed (`CSP` in `Report-Only`)
 - [x] `npm audit` & `npm audit --omit=dev` clean (`0` vulnerabilities) and `npx turbo run test lint check-types build --force` passing
 - [ ] **Configure Custom SMTP (Resend) & verify real inbox delivery** for signup, verification resend, password recovery, and Phase 3.5 passwordless email OTP links
-- [ ] **Configure Cloudflare Turnstile (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` / Supabase Auth Captcha) and WAF rate limits on `/book/*` & OTP endpoints** plus complete blocked Chrome DevTools interactive UI QA before flipping `online_booking_launch_enabled = true`
+- [ ] **Configure Cloudflare Turnstile (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` / Supabase Auth Captcha) and WAF rate limits on `/book/*` & OTP endpoints** before flipping `online_booking_launch_enabled = true` *(interactive browser UI QA completed via Chrome DevTools & Playwright; live inbox OTP delivery remains gated on SMTP)*
 - [ ] **Enable Leaked-Password Protection** (`auth_leaked_password_protection`) in Supabase Auth (and confirm plan eligibility / Pro upgrade)
 - [ ] **Execute isolated encrypted backup & restore verification test** (can be evaluated independently of purchasing a paid Supabase subscription) and upgrade to **Supabase Pro + PITR** for automated managed backups/PITR before live clinic/patient onboarding
 - [ ] **Run staging CSP soak verification** on HTTPS custom domain and promote `Content-Security-Policy-Report-Only` to enforced `Content-Security-Policy`

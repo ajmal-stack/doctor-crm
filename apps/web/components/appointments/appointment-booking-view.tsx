@@ -743,6 +743,7 @@ export function AppointmentBookingView({
                 <Select
                   id="booking-doctor-select"
                   aria-label="Select clinic doctor"
+                  placeholder="Select a clinic doctor"
                   className="w-full max-w-full"
                   size="large"
                   value={selectedDoctorId}
