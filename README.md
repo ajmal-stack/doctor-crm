@@ -6,7 +6,7 @@ Multi-tenant healthcare SaaS application designed initially for single-doctor cl
 
 ## Architecture Overview
 
-- **Multi-Tenant Isolation:** Tenant data is anchored to `public.clinics` and `public.clinic_members` (`13` public application tables + `3` private infrastructure tables in `private`), with RLS enabled across all `16` tables (`private` schema is not exposed via Supabase Data API).
+- **Multi-Tenant Isolation:** Tenant data is anchored to `public.clinics` and `public.clinic_members` (`14` public application tables + `6` private infrastructure tables in `private`), with RLS enabled across all `20` tables (`private` schema is not exposed via Supabase Data API, except strictly scoped `anon` execution of the two `public.*` online-booking read wrappers).
 - **Database-First Security Boundaries:** Direct client table mutations are revoked across core application tables (except column-scoped personal profile updates on `public.profiles`), and patient access runs strictly through `public.*` `SECURITY INVOKER` wrappers backed by `private.*` `SECURITY DEFINER` cores with `SET search_path = ''`.
 - **Fail-Closed SSR & Proxy Session Management:** Next.js 16 App Router Server Components + Server Actions validate verified Supabase Auth sessions, active clinic memberships, permissions, origin rules, `no-store` cache headers, `Referrer-Policy: no-referrer`, and per-request nonce `Content-Security-Policy-Report-Only`.
 
@@ -40,7 +40,7 @@ Multi-tenant healthcare SaaS application designed initially for single-doctor cl
 ├── docs/                            # Architecture, RBAC, security, QA, and module documentation
 ├── supabase/
 │   ├── config.jsonc                 # Local Supabase CLI project config (project_id: CRM_HeathTech)
-│   └── migrations/                  # Incremental timestamped PostgreSQL migrations (26 applied)
+│   └── migrations/                  # Incremental timestamped PostgreSQL migrations (55 applied)
 ├── package.json
 └── turbo.json
 ```
@@ -102,15 +102,16 @@ npm run dev
   - `3.2 Patient Management`: Complete
   - `3.3 Doctor Availability & Scheduling`: Complete
   - `3.4 Appointment Management`: Complete
-  - `3.5 Online & Walk-in Booking` through `3.8`: Pending
+  - `3.5 Online & Walk-in Booking`: Implemented & API/SQL/SSR verified (`/book/[clinicSlug]`, email OTP portal isolation, walk-in channel & inline registration, online booking settings; `online_booking_launch_enabled = false` pre-launch gate; Chrome interactive UI QA blocked in current environment)
+  - `3.6 Cancellation & Rescheduling` through `3.8`: Pending
 - **Phases 4–8 (Queue/TV, Offline Sync, Billing, Expansion, HealthTech Integrations):** Planned
 
 ---
 
 ## Documentation Index
 
-- [`docs/DATABASE.md`](./docs/DATABASE.md) — Complete 13-public / 3-private schema reference, ERD, grants, indexes & migration log
-- [`docs/AUTHENTICATION.md`](./docs/AUTHENTICATION.md) — Supabase SSR Auth flows, password recovery isolation & protected guards
+- [`docs/DATABASE.md`](./docs/DATABASE.md) — Complete 14-public / 6-private schema reference, ERD, grants, indexes & migration log
+- [`docs/AUTHENTICATION.md`](./docs/AUTHENTICATION.md) — Supabase SSR Auth flows, passwordless OTP isolation & protected guards
 - [`docs/ONBOARDING.md`](./docs/ONBOARDING.md) — 4-step Clinic Onboarding wizard, SHA-256 idempotency & quota rules
 - [`docs/RBAC.md`](./docs/RBAC.md) — Role architecture, deny-by-default permission matrix, invitations & RPC inventory
 - [`docs/SECURITY.md`](./docs/SECURITY.md) — Threat model, rate limiting, `rate_limits` RLS, CSP, backup strategy & blockers
@@ -118,7 +119,8 @@ npm run dev
 - [`docs/DOCTORS.md`](./docs/DOCTORS.md) — Self-service `doctor_profiles`, clinic associations & role synchronization
 - [`docs/PATIENTS.md`](./docs/PATIENTS.md) — Clinic-scoped `patients`, `PAT-XXXXXX` counter, PII masking & concurrency
 - [`docs/SCHEDULES.md`](./docs/SCHEDULES.md) — GiST availability constraints, whole-date overrides, slot engine & versioning
-- [`docs/APPOINTMENTS.md`](./docs/APPOINTMENTS.md) — Staff appointment booking, cross-clinic GiST locks, fee/schedule guards & PII masking
+- [`docs/APPOINTMENTS.md`](./docs/APPOINTMENTS.md) — Staff & walk-in appointment booking, cross-clinic GiST locks, fee/schedule guards & PII masking
+- [`docs/ONLINE-BOOKING.md`](./docs/ONLINE-BOOKING.md) — Public online booking, passwordless email OTP isolation, explicit links, lock matrix & pre-launch gates
 - [`docs/FOUNDATION-QA.md`](./docs/FOUNDATION-QA.md) — Phase 1–2 historical QA sign-off report (December 23, 2026 baseline)
 
 ---

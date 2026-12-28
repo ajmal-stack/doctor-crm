@@ -175,14 +175,28 @@ export function AppointmentDetailView({
               )}
             </Descriptions.Item>
             <Descriptions.Item label="Booking Source">
-              {getAppointmentBookingSourceLabel(appointment.bookingSource)}
+              <Tag
+                color={
+                  appointment.bookingSource === "online"
+                    ? "green"
+                    : appointment.bookingSource === "walk_in"
+                      ? "blue"
+                      : "default"
+                }
+                className="m-0"
+              >
+                {getAppointmentBookingSourceLabel(appointment.bookingSource)}
+              </Tag>
             </Descriptions.Item>
             <Descriptions.Item label="Schedule Revision Snapshot">
               Revision {appointment.scheduleVersion}
             </Descriptions.Item>
             <Descriptions.Item label="Booked By">
-              {appointment.createdByName ?? "Authorized clinic staff"} ·{" "}
-              {formatTimestamp(appointment.createdAt, appointment.timezone)}
+              {appointment.bookingActorType === "patient_account" ||
+              appointment.bookingSource === "online"
+                ? "Online Self-Service"
+                : appointment.createdByName ?? "Authorized clinic staff"}{" "}
+              · {formatTimestamp(appointment.createdAt, appointment.timezone)}
             </Descriptions.Item>
           </Descriptions>
         </SectionCard>

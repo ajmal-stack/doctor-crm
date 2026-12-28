@@ -71,6 +71,7 @@ export interface AppointmentDetailRecord {
   scheduleVersion: number;
   status: AppointmentStatus;
   bookingSource: AppointmentBookingSource;
+  bookingActorType: "clinic_staff" | "patient_account";
   version: number;
   patientId: string;
   patientCode: string;
@@ -271,6 +272,7 @@ export async function loadClinicAppointmentsPage(
     clinicDoctorId?: string | null;
     patientId?: string | null;
     status?: AppointmentStatus | null;
+    bookingSource?: AppointmentBookingSource | null;
     cursor?: AppointmentKeysetCursor | null;
     pageSize?: number;
   }
@@ -282,6 +284,7 @@ export async function loadClinicAppointmentsPage(
     clinicDoctorId: params.clinicDoctorId,
     patientId: params.patientId,
     status: params.status,
+    bookingSource: params.bookingSource,
     cursorStartAt: params.cursor?.startAt,
     cursorId: params.cursor?.id,
     pageSize: params.pageSize ?? APPOINTMENT_PAGE_SIZE_DEFAULT,
@@ -302,6 +305,7 @@ export async function loadClinicAppointmentsPage(
     p_clinic_doctor_id: validated.data.clinicDoctorId ?? undefined,
     p_patient_id: validated.data.patientId ?? undefined,
     p_status: validated.data.status ?? undefined,
+    p_booking_source: validated.data.bookingSource ?? undefined,
     p_cursor_start_at: validated.data.cursorStartAt ?? undefined,
     p_cursor_id: validated.data.cursorId ?? undefined,
     p_page_size: validated.data.pageSize,
@@ -383,6 +387,10 @@ export async function loadClinicAppointmentDetails(
       scheduleVersion: row.schedule_version,
       status: row.status,
       bookingSource: row.booking_source,
+      bookingActorType:
+        row.booking_actor_type === "patient_account"
+          ? "patient_account"
+          : "clinic_staff",
       version: row.version,
       patientId: row.patient_id,
       patientCode: row.patient_code,

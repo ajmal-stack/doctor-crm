@@ -229,9 +229,10 @@ In Phase 2.5 (`20261222171527`, `20261222174322`), all mutating staff/invitation
 
 ---
 
-## Multi-Clinic Compatibility & Known Limitations
+### Multi-Clinic Compatibility & Patient-Only Isolation
 
 - **Future Multi-Clinic Switcher:** `selectActiveMembership` and `/dashboard?clinic=<id>` / `/dashboard/staff?clinic=<id>` already resolve workspace context per `clinic_id` while MVP clinic creation quota (`private.max_clinics_per_user`) keeps owner provisioning capped at `1` owned clinic.
+- **Patient-Only OTP Account Separation (`Phase 3.5`):** Self-service OTP users enrolled in `private.patient_only_accounts` are excluded from `clinic_members` onboarding (`can_create_clinic()` returns `false`, `getClinicAccessState()` returns `'patient_only'`, and `create_clinic_with_owner` / `create_doctor_profile` reject with `403 FORBIDDEN`) while still allowing linked clinic patient operations on `/book/[clinicSlug]`. See [`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md).
 - **Pending Production Tasks (Carried Over):**
   1. **External Custom SMTP Inbox Verification:** Pending final verification for production signup/recovery/invitation email delivery (invitations currently rely on authorized one-time Copy Invitation Link UI).
   2. **Leaked Password Protection (`auth_leaked_password_protection`):** Flagged `WARN` by Supabase Security Advisor; enable HaveIBeenPwned protection in Supabase Auth settings for production launch.

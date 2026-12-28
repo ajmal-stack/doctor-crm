@@ -9,6 +9,9 @@ import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
 import { type ClinicRole, getClinicRoleLabel } from "@/lib/rbac/permissions";
 import {
+  ClinicOnlineBookingSettingsCard,
+} from "./clinic-online-booking-settings-card";
+import {
   PageHeader,
   SectionCard,
   SecurityNoticeBanner,
@@ -25,9 +28,11 @@ function formatDisplayValue(value: string | null | undefined, fallback = "Not pr
 export function ClinicDetailsView({
   clinic,
   role,
+  globalLaunchEnabled = false,
 }: {
   clinic: ClinicSummary;
   role: ClinicRole;
+  globalLaunchEnabled?: boolean;
 }) {
   const settings = clinic.clinic_settings;
   const clinicStatusTone =
@@ -142,6 +147,15 @@ export function ClinicDetailsView({
           </Descriptions>
         </SectionCard>
       </div>
+
+      {role === "owner" ? (
+        <ClinicOnlineBookingSettingsCard
+          clinicId={clinic.id}
+          clinicSlug={clinic.slug}
+          settings={settings}
+          globalLaunchEnabled={globalLaunchEnabled}
+        />
+      ) : null}
     </div>
   );
 }

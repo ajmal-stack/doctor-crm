@@ -110,4 +110,13 @@ Placeholder `appointments.manage` was replaced in [`apps/web/lib/rbac/permission
 
 ## 7. Remaining Pre-Production Blockers (Preserved)
 
-All 7 pre-production blockers tracked in [`docs/SECURITY.md`](./SECURITY.md) remain open for production readiness (custom SMTP live inbox test, `auth_leaked_password_protection`, enforced CSP promotion after staging soak, Supabase Pro/PITR + isolated encrypted restore test, privileged multi-session staging concurrency test, `/invite/accept?token=` edge log redaction & WAF limits, and DPDP Act 2023 / ABDM legal retention review).
+All 7 pre-production blockers tracked in [`docs/SECURITY.md`](./SECURITY.md) plus Phase 3.5 pre-launch public booking controls (`online_booking_launch_enabled = false`, Turnstile captcha, Chrome interactive UI QA) remain open for production readiness (custom SMTP live inbox test, `auth_leaked_password_protection`, enforced CSP promotion after staging soak, Supabase Pro/PITR + isolated encrypted restore test, privileged multi-session staging concurrency test, `/invite/accept?token=` edge log redaction & WAF limits, and DPDP Act 2023 / ABDM legal retention review).
+
+---
+
+## 8. Phase 3.5 Unified Walk-In & Online Channel Extensions
+
+In **Phase 3.5** ([`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md)), the shared booking engine (`private.execute_appointment_booking`) extended `public.appointments` without creating a separate online appointments table:
+- **Booking Source & Actor Tracking:** `booking_source` supports `'staff'`, `'walk_in'` (receptionist/manager/owner inline 2-step quick intake + Next Open Slot on `/dashboard/appointments/new`), and `'online'` (self-service OTP confirmation via `create_online_appointment`). `appointments_source_actor_check` enforces `booking_actor_type = 'clinic_staff'` (`online_patient_link_id IS NULL`) for staff/walk-in and `'patient_account'` (`online_patient_link_id IS NOT NULL`) for online bookings.
+- **Directory Filtering & Creator Masking:** `/dashboard/appointments` adds the `Booking Source` filter (`p_booking_source`), while `/dashboard/appointments/[appointmentId]` masks online self-service creator metadata as `"Online Self-Service"`.
+- **Canonical Hash v2:** Preserves `request_hash_version = 1` on pre-Phase-3.5 records (`APT-000001..000007`) while using `compute_appointment_request_hash_v2` (`request_hash_version = 2`) for Phase 3.5 staff, walk-in, and first-time online payloads.

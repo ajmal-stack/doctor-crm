@@ -43,6 +43,7 @@ import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import type { ClinicDoctorDirectoryItem } from "@/lib/doctors/data";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
 import {
+  type AppointmentBookingSource,
   type AppointmentStatus,
   type ClinicRole,
   getAppointmentBookingSourceLabel,
@@ -128,6 +129,9 @@ export function AppointmentsDirectoryView({
   const [selectedStatus, setSelectedStatus] = useState<
     "all" | AppointmentStatus
   >("all");
+  const [selectedBookingSource, setSelectedBookingSource] = useState<
+    "all" | AppointmentBookingSource
+  >("all");
   const [patientOptions, setPatientOptions] = useState<
     Array<{ value: string; label: string }>
   >([]);
@@ -153,6 +157,7 @@ export function AppointmentsDirectoryView({
       doctorId: string;
       patientId: string;
       status: "all" | AppointmentStatus;
+      bookingSource: "all" | AppointmentBookingSource;
       cursor: AppointmentKeysetCursor | null;
       nextStack: (AppointmentKeysetCursor | null)[];
       refreshSummary?: boolean;
@@ -186,6 +191,8 @@ export function AppointmentsDirectoryView({
           clinicDoctorId: params.doctorId === "all" ? null : params.doctorId,
           patientId: params.patientId === "all" ? null : params.patientId,
           status: params.status === "all" ? null : params.status,
+          bookingSource:
+            params.bookingSource === "all" ? null : params.bookingSource,
           cursor: params.cursor,
           pageSize: APPOINTMENT_PAGE_SIZE_DEFAULT,
         });
@@ -264,6 +271,7 @@ export function AppointmentsDirectoryView({
       doctorId: selectedDoctorId,
       patientId: selectedPatientId,
       status: selectedStatus,
+      bookingSource: selectedBookingSource,
       cursor: null,
       nextStack: [null],
       refreshSummary: true,
@@ -281,6 +289,7 @@ export function AppointmentsDirectoryView({
       doctorId: selectedDoctorId,
       patientId: selectedPatientId,
       status: selectedStatus,
+      bookingSource: selectedBookingSource,
       cursor: null,
       nextStack: [null],
     });
@@ -294,6 +303,7 @@ export function AppointmentsDirectoryView({
     setSelectedDoctorId("all");
     setSelectedPatientId("all");
     setSelectedStatus("all");
+    setSelectedBookingSource("all");
     setPatientOptions([]);
     loadDirectoryPage({
       start: defStart,
@@ -301,6 +311,7 @@ export function AppointmentsDirectoryView({
       doctorId: "all",
       patientId: "all",
       status: "all",
+      bookingSource: "all",
       cursor: null,
       nextStack: [null],
     });
@@ -317,6 +328,7 @@ export function AppointmentsDirectoryView({
       doctorId: selectedDoctorId,
       patientId: selectedPatientId,
       status: selectedStatus,
+      bookingSource: selectedBookingSource,
       cursor: nextCursor,
       nextStack,
     });
@@ -334,6 +346,7 @@ export function AppointmentsDirectoryView({
       doctorId: selectedDoctorId,
       patientId: selectedPatientId,
       status: selectedStatus,
+      bookingSource: selectedBookingSource,
       cursor: prevCursor,
       nextStack,
     });
@@ -436,8 +449,19 @@ export function AppointmentsDirectoryView({
               label={getAppointmentStatusLabel(record.status)}
               tone={getAppointmentStatusTone(record.status)}
             />
-            <div className="text-xs text-slate-500">
-              {getAppointmentBookingSourceLabel(record.bookingSource)}
+            <div>
+              <Tag
+                color={
+                  record.bookingSource === "online"
+                    ? "green"
+                    : record.bookingSource === "walk_in"
+                      ? "blue"
+                      : "default"
+                }
+                className="m-0 text-[11px]"
+              >
+                {getAppointmentBookingSourceLabel(record.bookingSource)}
+              </Tag>
             </div>
           </div>
         ),
@@ -558,7 +582,11 @@ export function AppointmentsDirectoryView({
         }
       >
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            className={`grid gap-3 sm:grid-cols-2 ${
+              canViewAll ? "lg:grid-cols-5" : "lg:grid-cols-4"
+            }`}
+          >
             <div className="space-y-1">
               <label
                 htmlFor="appointments-filter-start"
@@ -630,6 +658,29 @@ export function AppointmentsDirectoryView({
                 options={[
                   { value: "all", label: "All statuses" },
                   { value: "scheduled", label: "Scheduled" },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="appointments-filter-source"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Booking Source
+              </label>
+              <Select
+                id="appointments-filter-source"
+                aria-label="Filter appointments by booking source"
+                className="w-full"
+                value={selectedBookingSource}
+                onChange={(val) => setSelectedBookingSource(val)}
+                disabled={isPending}
+                options={[
+                  { value: "all", label: "All sources" },
+                  { value: "staff", label: "Staff Desk" },
+                  { value: "walk_in", label: "Walk-In" },
+                  { value: "online", label: "Online" },
                 ]}
               />
             </div>
@@ -750,6 +801,20 @@ export function AppointmentsDirectoryView({
                             label={getAppointmentStatusLabel(record.status)}
                             tone={getAppointmentStatusTone(record.status)}
                           />
+                          <Tag
+                            color={
+                              record.bookingSource === "online"
+                                ? "green"
+                                : record.bookingSource === "walk_in"
+                                  ? "blue"
+                                  : "default"
+                            }
+                            className="m-0 text-[11px]"
+                          >
+                            {getAppointmentBookingSourceLabel(
+                              record.bookingSource
+                            )}
+                          </Tag>
                         </div>
                         <div className="mt-1 text-sm font-semibold text-slate-900">
                           {formatClinicDateLabel(

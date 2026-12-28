@@ -71,10 +71,22 @@ import {
   formatClinicDateLabel,
   formatClinicTimeRange,
   formatCurrencyAmount,
+  isValidAppointmentBookingSource,
+  isValidStaffBookingSource,
   resolveBookingIdempotencyKey,
   validateAppointmentDirectoryFilterInput,
   validateCreateAppointmentInput,
 } from "@/lib/appointments/validation";
+import {
+  buildNewPatientSignature,
+  isValidPatientLinkRelation,
+  isValidPublicClinicSlug,
+  ONLINE_BOOKING_PRIVACY_NOTICE_VERSION,
+  resolveOnlineBookingIdempotencyKey,
+  validateClinicOnlineBookingSettingsInput,
+  validateCreateOnlineAppointmentInput,
+  validatePublicSlotsWindow,
+} from "@/lib/online-booking/validation";
 import {
   hasAnyClinicPermission,
   hasClinicPermission,
@@ -488,7 +500,19 @@ describe("Phase 3.1 doctor profile RBAC and validation", () => {
       assert.ok(invalidAssoc.fieldErrors.clinicId);
       assert.ok(invalidAssoc.fieldErrors.consultationFee);
       assert.ok(invalidAssoc.fieldErrors.appointmentDuration);
-      assert.ok(invalidAssoc.fieldErrors.onlineBookingEnabled);
+      assert.equal(invalidAssoc.fieldErrors.onlineBookingEnabled, undefined);
+    }
+
+    const validOnlineAssoc = validateAssociateDoctorInput({
+      clinicId: "148ab189-cb18-477f-be56-5ca31ebc3770",
+      clinicMemberId: "248ab189-cb18-477f-be56-5ca31ebc3771",
+      consultationFee: 600,
+      appointmentDuration: 15,
+      onlineBookingEnabled: true,
+    });
+    assert.equal(validOnlineAssoc.ok, true);
+    if (validOnlineAssoc.ok) {
+      assert.equal(validOnlineAssoc.data.onlineBookingEnabled, true);
     }
   });
 });
@@ -1162,5 +1186,224 @@ describe("Phase 3.4 appointment RBAC, validation, idempotency, and race safety",
     beforeUnmount.resolve(["14:00"]);
     await pSlot2;
     assert.deepEqual(visibleSlots, ["11:00"]);
+  });
+});
+
+describe("Phase 3.5 online and walk-in booking validation", () => {
+  it("enforces staff vs walk_in channels cleanly while blocking online channel on staff endpoint", () => {
+    const clinicId = "148ab189-cb18-477f-be56-5ca31ebc3770";
+    const patientId = "248ab189-cb18-477f-be56-5ca31ebc3771";
+    const doctorId = "348ab189-cb18-477f-be56-5ca31ebc3772";
+    const idemId = "448ab189-cb18-477f-be56-5ca31ebc3773";
+
+    assert.equal(isValidAppointmentBookingSource("walk_in"), true);
+    assert.equal(isValidAppointmentBookingSource("online"), true);
+    assert.equal(isValidStaffBookingSource("walk_in"), true);
+    assert.equal(isValidStaffBookingSource("online"), false);
+
+    const walkInOk = validateCreateAppointmentInput({
+      clinicId,
+      patientId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-10T04:00:00Z",
+      expectedScheduleVersion: 1,
+      idempotencyKey: idemId,
+      expectedConsultationFee: 500,
+      bookingSource: "walk_in",
+    });
+    assert.equal(walkInOk.ok, true);
+
+    const blockedOnlineOnStaff = validateCreateAppointmentInput({
+      clinicId,
+      patientId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-10T04:00:00Z",
+      expectedScheduleVersion: 1,
+      idempotencyKey: idemId,
+      expectedConsultationFee: 500,
+      bookingSource: "online" as unknown as "walk_in",
+    });
+    assert.equal(blockedOnlineOnStaff.ok, false);
+
+    const sourceFilterOk = validateAppointmentDirectoryFilterInput({
+      clinicId,
+      bookingSource: "online",
+    });
+    assert.equal(sourceFilterOk.ok, true);
+  });
+
+  it("reserves /book paths in workspace slugs and validates public booking slugs and windows", () => {
+    assert.ok(validateClinicSlug("book"));
+    assert.ok(validateClinicSlug("booking"));
+    assert.ok(validateClinicSlug("my-appointments"));
+    assert.equal(isValidPublicClinicSlug("tiwari-health-care"), true);
+    assert.equal(isValidPublicClinicSlug("../etc"), false);
+    assert.equal(isValidPatientLinkRelation("self"), true);
+    assert.equal(isValidPatientLinkRelation("uncle"), false);
+
+    const validWin = validatePublicSlotsWindow({
+      clinicToday: "2027-01-10",
+      maxDays: 14,
+      startDate: "2027-01-10",
+      endDate: "2027-01-16",
+    });
+    assert.equal(validWin.ok, true);
+
+    const pastWin = validatePublicSlotsWindow({
+      clinicToday: "2027-01-10",
+      maxDays: 14,
+      startDate: "2027-01-09",
+      endDate: "2027-01-10",
+    });
+    assert.equal(pastWin.ok, false);
+
+    const over7Days = validatePublicSlotsWindow({
+      clinicToday: "2027-01-10",
+      maxDays: 14,
+      startDate: "2027-01-10",
+      endDate: "2027-01-17",
+    });
+    assert.equal(over7Days.ok, false);
+
+    const beyondHorizon = validatePublicSlotsWindow({
+      clinicToday: "2027-01-10",
+      maxDays: 14,
+      startDate: "2027-01-24",
+      endDate: "2027-01-25",
+    });
+    assert.equal(beyondHorizon.ok, false);
+  });
+
+  it("validates clinic online settings, first-visit online booking inputs, privacy notice, and v2 key rotation", () => {
+    const clinicId = "148ab189-cb18-477f-be56-5ca31ebc3770";
+    const doctorId = "348ab189-cb18-477f-be56-5ca31ebc3772";
+    const idemId = "448ab189-cb18-477f-be56-5ca31ebc3773";
+    const userId = "548ab189-cb18-477f-be56-5ca31ebc3774";
+
+    const okSettings = validateClinicOnlineBookingSettingsInput({
+      clinicId,
+      onlineBookingEnabled: true,
+      minLeadMinutes: 60,
+      maxDays: 14,
+      maxActivePerUser: 3,
+      publicBookingDisplayAddress: "Floor 2, MG Road",
+      publicBookingContactPhone: "9876543210",
+    });
+    assert.equal(okSettings.ok, true);
+    if (okSettings.ok) {
+      assert.equal(okSettings.data.publicBookingContactPhone, "+919876543210");
+    }
+
+    const badSettings = validateClinicOnlineBookingSettingsInput({
+      clinicId,
+      onlineBookingEnabled: true,
+      minLeadMinutes: 45,
+      maxDays: 31,
+      maxActivePerUser: 6,
+      publicBookingContactPhone: "123",
+    });
+    assert.equal(badSettings.ok, false);
+
+    const missingPrivacy = validateCreateOnlineAppointmentInput({
+      clinicId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-12T04:00:00Z",
+      expectedScheduleVersion: 1,
+      idempotencyKey: idemId,
+      expectedConsultationFee: 500,
+      patientMode: "new_patient",
+      newPatient: {
+        relationshipLabel: "self",
+        fullName: "Aarav Mehta",
+        ageMode: "none",
+      },
+      privacyAcknowledged: false,
+    });
+    assert.equal(missingPrivacy.ok, false);
+    if (!missingPrivacy.ok) {
+      assert.ok(missingPrivacy.fieldErrors.privacyAcknowledged);
+    }
+
+    const validOnlineNew = validateCreateOnlineAppointmentInput({
+      clinicId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-12T04:00:00Z",
+      expectedScheduleVersion: 1,
+      idempotencyKey: idemId,
+      expectedConsultationFee: 500,
+      patientMode: "new_patient",
+      newPatient: {
+        relationshipLabel: "self",
+        fullName: "Aarav Mehta",
+        ageMode: "none",
+        phone: "9876543210",
+      },
+      privacyAcknowledged: true,
+    });
+    assert.equal(validOnlineNew.ok, true);
+
+    let seq = 0;
+    const gen = () => `online-key-${++seq}`;
+    const sig1 = buildNewPatientSignature({
+      relationshipLabel: "self",
+      fullName: "Aarav Mehta",
+      dateOfBirth: null,
+      approximateBirthYear: null,
+      gender: null,
+      phone: "+919876543210",
+      address: null,
+      emergencyContactName: null,
+      emergencyContactPhone: null,
+      emergencyContactRelation: null,
+    });
+    const fp1 = {
+      actorUserId: userId,
+      clinicId,
+      clinicDoctorId: doctorId,
+      startAt: "2027-01-12T04:00:00.000Z",
+      expectedScheduleVersion: 1,
+      expectedConsultationFee: 500,
+      patientMode: "new_patient" as const,
+      patientId: null,
+      privacyNoticeVersion: ONLINE_BOOKING_PRIVACY_NOTICE_VERSION,
+      privacyAcknowledged: true,
+      newPatientSignature: sig1,
+    };
+
+    const k1 = resolveOnlineBookingIdempotencyKey({
+      previousKey: null,
+      previousSelection: null,
+      nextSelection: fp1,
+      generateKey: gen,
+    });
+    const kRetry = resolveOnlineBookingIdempotencyKey({
+      previousKey: k1,
+      previousSelection: fp1,
+      nextSelection: fp1,
+      generateKey: gen,
+    });
+    assert.equal(kRetry, k1);
+
+    const kChangedPhone = resolveOnlineBookingIdempotencyKey({
+      previousKey: k1,
+      previousSelection: fp1,
+      nextSelection: {
+        ...fp1,
+        newPatientSignature: buildNewPatientSignature({
+          relationshipLabel: "self",
+          fullName: "Aarav Mehta",
+          dateOfBirth: null,
+          approximateBirthYear: null,
+          gender: null,
+          phone: "+919876500000",
+          address: null,
+          emergencyContactName: null,
+          emergencyContactPhone: null,
+          emergencyContactRelation: null,
+        }),
+      },
+      generateKey: gen,
+    });
+    assert.notEqual(kChangedPhone, k1);
   });
 });

@@ -382,8 +382,11 @@ export function DoctorDetailView({
               <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                 <dt className="text-slate-600">Online Booking</dt>
                 <dd>
-                  <Tag className="m-0 border-slate-200 bg-slate-100 text-slate-700">
-                    Disabled (MVP)
+                  <Tag
+                    color={doctor.onlineBookingEnabled ? "green" : "default"}
+                    className="m-0"
+                  >
+                    {doctor.onlineBookingEnabled ? "Doctor Enabled" : "Off"}
                   </Tag>
                 </dd>
               </div>

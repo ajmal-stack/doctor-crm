@@ -1,5 +1,8 @@
 import { isValidUuid } from "@/lib/rbac/invitations";
-import type { AppointmentStatus } from "@/lib/rbac/permissions";
+import type {
+  AppointmentBookingSource,
+  AppointmentStatus,
+} from "@/lib/rbac/permissions";
 import {
   diffCalendarDaysInclusive,
   isValidIsoDate,
@@ -20,6 +23,14 @@ const VALID_APPOINTMENT_STATUSES: readonly AppointmentStatus[] = [
   "no_show",
 ];
 
+const VALID_BOOKING_SOURCES: readonly AppointmentBookingSource[] = [
+  "staff",
+  "walk_in",
+  "online",
+];
+
+export type StaffBookingSource = "staff" | "walk_in";
+
 export interface CreateAppointmentInput {
   clinicId: string;
   patientId: string;
@@ -28,6 +39,7 @@ export interface CreateAppointmentInput {
   expectedScheduleVersion: number;
   idempotencyKey: string;
   expectedConsultationFee: number;
+  bookingSource?: StaffBookingSource;
 }
 
 export interface ValidatedCreateAppointmentInput {
@@ -38,6 +50,7 @@ export interface ValidatedCreateAppointmentInput {
   expectedScheduleVersion: number;
   idempotencyKey: string;
   expectedConsultationFee: number;
+  bookingSource: StaffBookingSource;
 }
 
 export interface AppointmentDirectoryFilterInput {
@@ -47,6 +60,7 @@ export interface AppointmentDirectoryFilterInput {
   clinicDoctorId?: string | null;
   patientId?: string | null;
   status?: AppointmentStatus | null;
+  bookingSource?: AppointmentBookingSource | null;
   cursorStartAt?: string | null;
   cursorId?: string | null;
   pageSize?: number;
@@ -59,6 +73,7 @@ export interface BookingSelectionFingerprint {
   startAt: string;
   expectedScheduleVersion: number;
   expectedConsultationFee: number;
+  bookingSource?: AppointmentBookingSource;
 }
 
 export function isValidAppointmentStatus(
@@ -68,6 +83,21 @@ export function isValidAppointmentStatus(
     typeof value === "string" &&
     (VALID_APPOINTMENT_STATUSES as readonly string[]).includes(value)
   );
+}
+
+export function isValidAppointmentBookingSource(
+  value: unknown
+): value is AppointmentBookingSource {
+  return (
+    typeof value === "string" &&
+    (VALID_BOOKING_SOURCES as readonly string[]).includes(value)
+  );
+}
+
+export function isValidStaffBookingSource(
+  value: unknown
+): value is StaffBookingSource {
+  return value === "staff" || value === "walk_in";
 }
 
 export function isFiniteIsoTimestamp(value: string | null | undefined): boolean {
@@ -107,7 +137,9 @@ export function resolveBookingIdempotencyKey(params: {
     params.previousSelection.expectedScheduleVersion ===
       params.nextSelection.expectedScheduleVersion &&
     params.previousSelection.expectedConsultationFee ===
-      params.nextSelection.expectedConsultationFee;
+      params.nextSelection.expectedConsultationFee &&
+    (params.previousSelection.bookingSource ?? "staff") ===
+      (params.nextSelection.bookingSource ?? "staff");
 
   return unchanged ? params.previousKey : params.generateKey();
 }
@@ -141,6 +173,14 @@ export function validateCreateAppointmentInput(
   if (!isValidUuid(input.idempotencyKey)) {
     fieldErrors.idempotencyKey =
       "Booking request identifier is invalid. Please retry.";
+  }
+
+  if (
+    input.bookingSource !== undefined &&
+    !isValidStaffBookingSource(input.bookingSource)
+  ) {
+    fieldErrors.bookingSource =
+      "Clinic staff can only book using Staff Desk or Walk-In channels.";
   }
 
   let normalizedFee = 0;
@@ -182,6 +222,7 @@ export function validateCreateAppointmentInput(
       expectedScheduleVersion: input.expectedScheduleVersion,
       idempotencyKey: input.idempotencyKey.trim(),
       expectedConsultationFee: normalizedFee,
+      bookingSource: input.bookingSource ?? "staff",
     },
   };
 }
@@ -198,6 +239,7 @@ export function validateAppointmentDirectoryFilterInput(
         clinicDoctorId: string | null;
         patientId: string | null;
         status: AppointmentStatus | null;
+        bookingSource: AppointmentBookingSource | null;
         cursorStartAt: string | null;
         cursorId: string | null;
         pageSize: number;
@@ -252,6 +294,13 @@ export function validateAppointmentDirectoryFilterInput(
     return { ok: false, message: "Invalid appointment status filter." };
   }
 
+  if (
+    input.bookingSource &&
+    !isValidAppointmentBookingSource(input.bookingSource)
+  ) {
+    return { ok: false, message: "Invalid booking source filter." };
+  }
+
   const hasCursorStart = Boolean(input.cursorStartAt);
   const hasCursorId = Boolean(input.cursorId);
   if (hasCursorStart !== hasCursorId) {
@@ -283,6 +332,7 @@ export function validateAppointmentDirectoryFilterInput(
       clinicDoctorId: input.clinicDoctorId ? input.clinicDoctorId.trim() : null,
       patientId: input.patientId ? input.patientId.trim() : null,
       status: input.status ?? null,
+      bookingSource: input.bookingSource ?? null,
       cursorStartAt: input.cursorStartAt
         ? new Date(input.cursorStartAt.trim()).toISOString()
         : null,

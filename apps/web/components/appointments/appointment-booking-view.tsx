@@ -14,10 +14,12 @@ import {
   Alert,
   Button,
   Descriptions,
+  Radio,
   Select,
   Tag,
   Typography,
 } from "antd";
+import { QuickWalkInPatientPanel } from "@/components/appointments/quick-walkin-patient-panel";
 import {
   EmptyState,
   PageHeader,
@@ -41,6 +43,7 @@ import {
   formatCurrencyAmount,
   MAX_BOOKING_HORIZON_DAYS,
   resolveBookingIdempotencyKey,
+  type StaffBookingSource,
 } from "@/lib/appointments/validation";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import type { ClinicDoctorDirectoryItem } from "@/lib/doctors/data";
@@ -88,6 +91,13 @@ export function AppointmentBookingView({
 
   const [patientsList, setPatientsList] =
     useState<ClinicPatientDirectoryRow[]>(initialPatients);
+  const [bookingSource, setBookingSource] =
+    useState<StaffBookingSource>("staff");
+  const [walkInPatientMode, setWalkInPatientMode] = useState<
+    "existing" | "new"
+  >("existing");
+  const [justRegisteredWalkInPatient, setJustRegisteredWalkInPatient] =
+    useState<ClinicPatientDirectoryRow | null>(null);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(
     null
   );
@@ -363,6 +373,7 @@ export function AppointmentBookingView({
       startAt: selectedSlot.slotStartAt,
       expectedScheduleVersion: expectedVersion,
       expectedConsultationFee: expectedFee,
+      bookingSource,
     };
 
     const nextKey = resolveBookingIdempotencyKey({
@@ -388,6 +399,7 @@ export function AppointmentBookingView({
           expectedScheduleVersion: expectedVersion,
           idempotencyKey: nextKey,
           expectedConsultationFee: expectedFee,
+          bookingSource,
         });
 
         if (!result.ok || !result.data) {
@@ -581,54 +593,138 @@ export function AppointmentBookingView({
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
           <SectionCard
+            title="Booking Channel"
+            description="Choose whether this appointment is scheduled from the front desk or as an in-clinic walk-in visit."
+          >
+            <Radio.Group
+              value={bookingSource}
+              disabled={isSubmitting}
+              onChange={(e) => {
+                const next = e.target.value as StaffBookingSource;
+                setBookingSource(next);
+                if (next === "staff") {
+                  setWalkInPatientMode("existing");
+                }
+                setFeedback(null);
+                setPendingFeeChange(null);
+              }}
+              optionType="button"
+              buttonStyle="solid"
+              options={[
+                { label: "Staff Desk Appointment", value: "staff" },
+                { label: "Walk-In Visit", value: "walk_in" },
+              ]}
+            />
+          </SectionCard>
+
+          <SectionCard
             title="1. Select Patient"
             description="Search existing active patients by full name, PAT code, or phone number."
             extra={
-              <GuardedLink
-                href={buildDashboardHref("/dashboard/patients/new", clinicId)}
-              >
-                <Button size="small" icon={<UserAddOutlined />}>
-                  Register Patient
-                </Button>
-              </GuardedLink>
+              bookingSource === "walk_in" ? (
+                <Radio.Group
+                  size="small"
+                  value={walkInPatientMode}
+                  disabled={isSubmitting}
+                  onChange={(e) =>
+                    setWalkInPatientMode(e.target.value as "existing" | "new")
+                  }
+                  optionType="button"
+                  options={[
+                    { label: "Existing Patient", value: "existing" },
+                    { label: "New Walk-In Patient", value: "new" },
+                  ]}
+                />
+              ) : (
+                <GuardedLink
+                  href={buildDashboardHref("/dashboard/patients/new", clinicId)}
+                >
+                  <Button size="small" icon={<UserAddOutlined />}>
+                    Register Patient
+                  </Button>
+                </GuardedLink>
+              )
             }
           >
-            <div className="min-w-0 space-y-2">
-              <label
-                htmlFor="booking-patient-select"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Active Clinic Patient <span className="text-red-600">*</span>
-              </label>
-              <Select
-                id="booking-patient-select"
-                aria-label="Select patient for appointment"
-                showSearch
-                filterOption={false}
-                placeholder="Search name, PAT code, or phone..."
-                value={selectedPatientId}
-                onSearch={handlePatientSearch}
-                onChange={(val) => {
-                  setSelectedPatientId(val);
-                  setFeedback(null);
-                  setPendingFeeChange(null);
-                }}
-                loading={isSearchingPatients}
-                disabled={isSubmitting}
-                className="w-full max-w-full"
-                size="large"
-                options={patientsList.map((pt) => ({
-                  value: pt.id,
-                  label: `${pt.fullName} · ${pt.patientCode}${
-                    pt.phone ? ` · ${formatIndianPhoneForDisplay(pt.phone)}` : ""
-                  }`,
-                }))}
-                notFoundContent={
-                  isSearchingPatients
-                    ? "Searching active clinic patients..."
-                    : "No matching active patients found"
-                }
-              />
+            <div className="min-w-0 space-y-3">
+              {justRegisteredWalkInPatient ? (
+                <Alert
+                  type="info"
+                  showIcon
+                  title={`Walk-In Patient Saved: ${justRegisteredWalkInPatient.fullName} (${justRegisteredWalkInPatient.patientCode})`}
+                  description="This clinic patient record is already committed and remains selected if you need to pick another time slot."
+                  className="rounded-md"
+                />
+              ) : null}
+
+              {bookingSource === "walk_in" && walkInPatientMode === "new" ? (
+                <QuickWalkInPatientPanel
+                  clinicId={clinicId}
+                  clinicTimezone={clinicTimezone}
+                  disabled={isSubmitting}
+                  onPatientRegistered={(newPt) => {
+                    setPatientsList((prev) => [
+                      newPt,
+                      ...prev.filter((p) => p.id !== newPt.id),
+                    ]);
+                    setSelectedPatientId(newPt.id);
+                    setJustRegisteredWalkInPatient(newPt);
+                    setWalkInPatientMode("existing");
+                    setFeedback(null);
+                    setPendingFeeChange(null);
+                  }}
+                  onUseExistingPatient={(existingPt) => {
+                    setPatientsList((prev) => [
+                      existingPt,
+                      ...prev.filter((p) => p.id !== existingPt.id),
+                    ]);
+                    setSelectedPatientId(existingPt.id);
+                    setWalkInPatientMode("existing");
+                    setFeedback(null);
+                  }}
+                />
+              ) : (
+                <div className="min-w-0 space-y-2">
+                  <label
+                    htmlFor="booking-patient-select"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Active Clinic Patient{" "}
+                    <span className="text-red-600">*</span>
+                  </label>
+                  <Select
+                    id="booking-patient-select"
+                    aria-label="Select patient for appointment"
+                    showSearch
+                    filterOption={false}
+                    placeholder="Search name, PAT code, or phone..."
+                    value={selectedPatientId}
+                    onSearch={handlePatientSearch}
+                    onChange={(val) => {
+                      setSelectedPatientId(val);
+                      setFeedback(null);
+                      setPendingFeeChange(null);
+                    }}
+                    loading={isSearchingPatients}
+                    disabled={isSubmitting}
+                    className="w-full max-w-full"
+                    size="large"
+                    options={patientsList.map((pt) => ({
+                      value: pt.id,
+                      label: `${pt.fullName} · ${pt.patientCode}${
+                        pt.phone
+                          ? ` · ${formatIndianPhoneForDisplay(pt.phone)}`
+                          : ""
+                      }`,
+                    }))}
+                    notFoundContent={
+                      isSearchingPatients
+                        ? "Searching active clinic patients..."
+                        : "No matching active patients found"
+                    }
+                  />
+                </div>
+              )}
             </div>
           </SectionCard>
 
@@ -710,21 +806,95 @@ export function AppointmentBookingView({
                 Tomorrow
               </Button>
               {activeDoctor ? (
-                <Button
-                  size="small"
-                  icon={<ReloadOutlined />}
-                  onClick={() =>
-                    loadSlotsForSelection(
-                      activeDoctor.clinicDoctorId,
-                      selectedDate,
-                      true
-                    )
-                  }
-                  loading={isLoadingSlots}
-                  disabled={isSubmitting}
-                >
-                  Refresh Open Slots
-                </Button>
+                <>
+                  {bookingSource === "walk_in" ? (
+                    <Button
+                      size="small"
+                      disabled={isSubmitting || isLoadingSlots}
+                      onClick={() => {
+                        setSelectedDate(clinicToday);
+                        setFeedback(null);
+                        setPendingFeeChange(null);
+                        const ticket = coordinatorRef.current.begin("slots");
+                        setIsLoadingSlots(true);
+                        setSlotsError(null);
+                        void fetchDoctorSlotsForBookingAction({
+                          clinicId,
+                          clinicDoctorId: activeDoctor.clinicDoctorId,
+                          startDate: clinicToday,
+                          endDate: clinicToday,
+                        }).then((res) => {
+                          if (!coordinatorRef.current.isCurrent(ticket)) {
+                            return;
+                          }
+                          setIsLoadingSlots(false);
+                          if (!res.ok || !res.data) {
+                            setSlots([]);
+                            setSelectedSlotStartAt(null);
+                            setSlotsError({
+                              code: res.code,
+                              message:
+                                res.message ??
+                                "Unable to load today's open consultation slots.",
+                            });
+                            return;
+                          }
+                          const nextInfo = res.data.doctorInfo;
+                          setDoctorOverrides((prev) => ({
+                            ...prev,
+                            [activeDoctor.clinicDoctorId]: {
+                              consultationFee: nextInfo.consultationFee,
+                              appointmentDuration: nextInfo.appointmentDuration,
+                              scheduleVersion: nextInfo.scheduleVersion,
+                              currency: nextInfo.currency,
+                              isBookable: nextInfo.isBookable,
+                            },
+                          }));
+                          if (!nextInfo.isBookable) {
+                            setSlots([]);
+                            setSelectedSlotStartAt(null);
+                            setSlotsError({
+                              code: "DOCTOR_UNAVAILABLE",
+                              message:
+                                "This doctor association is no longer active for appointment booking.",
+                            });
+                            return;
+                          }
+                          setSlots(res.data.slots);
+                          const earliest = res.data.slots[0] ?? null;
+                          setSelectedSlotStartAt(
+                            earliest ? earliest.slotStartAt : null
+                          );
+                          if (!earliest) {
+                            setFeedback({
+                              type: "info",
+                              title: "No Open Slots Remaining Today",
+                              description:
+                                "No open slots remain for today under this doctor's schedule. Select tomorrow or another available date.",
+                            });
+                          }
+                        });
+                      }}
+                    >
+                      Next Open Slot Today
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="small"
+                    icon={<ReloadOutlined />}
+                    onClick={() =>
+                      loadSlotsForSelection(
+                        activeDoctor.clinicDoctorId,
+                        selectedDate,
+                        true
+                      )
+                    }
+                    loading={isLoadingSlots}
+                    disabled={isSubmitting}
+                  >
+                    Refresh Open Slots
+                  </Button>
+                </>
               ) : null}
             </div>
           </SectionCard>
@@ -810,6 +980,14 @@ export function AppointmentBookingView({
             <div className="min-w-0 space-y-4">
               <div className="min-w-0 overflow-x-auto">
                 <Descriptions column={1} size="small" bordered>
+                <Descriptions.Item label="Channel">
+                  <Tag
+                    color={bookingSource === "walk_in" ? "blue" : "default"}
+                    className="m-0"
+                  >
+                    {bookingSource === "walk_in" ? "Walk-In" : "Staff Desk"}
+                  </Tag>
+                </Descriptions.Item>
                 <Descriptions.Item label="Clinic">
                   {clinicName} ({clinicTimezone})
                 </Descriptions.Item>

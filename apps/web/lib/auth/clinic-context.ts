@@ -7,6 +7,12 @@ export type ClinicSettingsSummary = Pick<
   | "currency"
   | "appointment_duration"
   | "online_booking_enabled"
+  | "online_booking_min_lead_minutes"
+  | "online_booking_max_days"
+  | "online_booking_max_active_per_user"
+  | "online_booking_verification_mode"
+  | "public_booking_display_address"
+  | "public_booking_contact_phone"
 >;
 
 export type ClinicSummary = Pick<
@@ -35,7 +41,7 @@ export type ClinicMembershipSummary = Pick<
 };
 
 export interface ClinicAccessState {
-  status: "active" | "restricted" | "none";
+  status: "active" | "restricted" | "none" | "patient_only";
   activeMemberships: ClinicMembershipSummary[];
   restrictedMemberships: ClinicMembershipSummary[];
 }

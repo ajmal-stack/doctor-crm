@@ -34,7 +34,10 @@ import {
   loadClinicAppointmentsPage,
   loadClinicAppointmentSummary,
 } from "./data";
-import { validateCreateAppointmentInput } from "./validation";
+import {
+  type StaffBookingSource,
+  validateCreateAppointmentInput,
+} from "./validation";
 
 export interface FeeChangedPayload {
   currentFee: number;
@@ -205,6 +208,7 @@ export async function createAppointmentAction(input: {
   expectedScheduleVersion: number;
   idempotencyKey: string;
   expectedConsultationFee: number;
+  bookingSource?: StaffBookingSource;
 }): Promise<AppointmentActionResult<CreatedAppointmentPayload>> {
   const { user } = await getCurrentUser();
   if (!user) {
@@ -254,6 +258,7 @@ export async function createAppointmentAction(input: {
     p_expected_schedule_version: validated.data.expectedScheduleVersion,
     p_idempotency_key: validated.data.idempotencyKey,
     p_expected_consultation_fee: validated.data.expectedConsultationFee,
+    p_booking_source: validated.data.bookingSource,
   });
 
   const parsed = parseRpcEnvelope<{
@@ -321,6 +326,7 @@ export async function fetchClinicAppointmentsAction(input: {
   clinicDoctorId?: string | null;
   patientId?: string | null;
   status?: AppointmentStatus | null;
+  bookingSource?: AppointmentBookingSource | null;
   cursor?: AppointmentKeysetCursor | null;
   pageSize?: number;
 }): Promise<AppointmentActionResult<AppointmentDirectoryPageData>> {

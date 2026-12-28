@@ -8,7 +8,7 @@ import {
   TeamOutlined,
   UserAddOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Form, Input, Select, Tag, Typography } from "antd";
+import { Alert, Button, Form, Input, Select, Switch, Typography } from "antd";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import { associateDoctorWithClinicAction } from "@/lib/doctors/actions";
 import type { AssociableClinicDoctorRecord } from "@/lib/doctors/data";
@@ -51,6 +51,7 @@ export function AssociateDoctorCard({
       ? defaultAppointmentDuration
       : 15
   );
+  const [onlineBookingEnabled, setOnlineBookingEnabled] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{
     type: "success" | "error" | "warning";
@@ -70,7 +71,7 @@ export function AssociateDoctorCard({
       clinicMemberId: effectiveSelectedId,
       consultationFee,
       appointmentDuration,
-      onlineBookingEnabled: false,
+      onlineBookingEnabled,
     });
 
     if (!validated.ok) {
@@ -89,7 +90,7 @@ export function AssociateDoctorCard({
         clinicMemberId: validated.data.clinicMemberId,
         consultationFee: validated.data.consultationFee,
         appointmentDuration: validated.data.appointmentDuration,
-        onlineBookingEnabled: false,
+        onlineBookingEnabled: validated.data.onlineBookingEnabled,
       });
 
       if (!result.ok) {
@@ -261,15 +262,18 @@ export function AssociateDoctorCard({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm">
           <div>
             <Text strong className="text-slate-900">
-              Online Booking
+              Online Self-Service Booking
             </Text>
             <Text type="secondary" className="block text-xs">
-              Remains disabled until patient portal booking launches.
+              Opt this doctor in to public online booking (also requires clinic master toggle and platform launch enablement).
             </Text>
           </div>
-          <Tag className="m-0 border-slate-300 bg-white text-slate-700">
-            Disabled
-          </Tag>
+          <Switch
+            aria-label="Enable online booking for this doctor"
+            checked={onlineBookingEnabled}
+            disabled={isPending}
+            onChange={(checked) => setOnlineBookingEnabled(checked)}
+          />
         </div>
 
         <Button

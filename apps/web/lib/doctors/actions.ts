@@ -370,7 +370,7 @@ export async function associateDoctorWithClinicAction(
       p_clinic_member_id: validated.data.clinicMemberId,
       p_consultation_fee: validated.data.consultationFee,
       p_appointment_duration: validated.data.appointmentDuration,
-      p_online_booking_enabled: false,
+      p_online_booking_enabled: validated.data.onlineBookingEnabled,
     }
   );
 
@@ -464,7 +464,7 @@ export async function updateClinicDoctorSettingsAction(
       p_clinic_doctor_id: validated.data.clinicDoctorId,
       p_consultation_fee: validated.data.consultationFee,
       p_appointment_duration: validated.data.appointmentDuration,
-      p_online_booking_enabled: false,
+      p_online_booking_enabled: validated.data.onlineBookingEnabled,
       p_expected_schedule_version:
         validated.data.expectedScheduleVersion ?? undefined,
     }

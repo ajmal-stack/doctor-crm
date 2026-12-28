@@ -195,7 +195,7 @@ export async function getClinicAccessState(
   const { data, error } = await supabase
     .from("clinic_members")
     .select(
-      "id, clinic_id, role, status, clinics(id, name, slug, status, phone, email, address, city, state, pincode, created_by, onboarding_idempotency_key, clinic_settings(clinic_id, timezone, currency, appointment_duration, online_booking_enabled))"
+      "id, clinic_id, role, status, clinics(id, name, slug, status, phone, email, address, city, state, pincode, created_by, onboarding_idempotency_key, clinic_settings(clinic_id, timezone, currency, appointment_duration, online_booking_enabled, online_booking_min_lead_minutes, online_booking_max_days, online_booking_max_active_per_user, online_booking_verification_mode, public_booking_display_address, public_booking_contact_phone))"
     )
     .eq("user_id", userId);
 
@@ -245,6 +245,17 @@ export async function getClinicAccessState(
       status: "restricted",
       activeMemberships: [],
       restrictedMemberships,
+    };
+  }
+
+  const { data: portalRows } = await supabase.rpc("get_account_portal_status");
+  const portalRow =
+    Array.isArray(portalRows) && portalRows.length > 0 ? portalRows[0] : null;
+  if (portalRow?.is_patient_only || portalRow?.account_type === "patient_only") {
+    return {
+      status: "patient_only",
+      activeMemberships: [],
+      restrictedMemberships: [],
     };
   }
 
@@ -315,6 +326,14 @@ export async function resolvePostAuthPath(
   }
 
   const accessState = await getClinicAccessState(supabase, userId);
+
+  if (accessState.status === "patient_only") {
+    if (safeNext && safeNext.startsWith("/book/")) {
+      return safeNext;
+    }
+    return "/post-auth?portal=patient";
+  }
+
   const defaultDestination =
     accessState.status === "active" ? "/dashboard" : "/onboarding";
 
@@ -365,6 +384,10 @@ export async function requireActiveClinicMembership(
 ): Promise<ActiveClinicContext> {
   const { supabase, user } = await requireAuthenticatedUser(nextPath);
   const accessState = await getClinicAccessState(supabase, user.id);
+
+  if (accessState.status === "patient_only") {
+    redirect("/post-auth?portal=patient");
+  }
 
   if (accessState.status !== "active") {
     redirect("/onboarding");
@@ -468,6 +491,7 @@ export async function requireNoClinicMembership() {
     supabase,
     user,
     restrictedMemberships: accessState.restrictedMemberships,
+    isPatientOnly: accessState.status === "patient_only",
   };
 }
 

@@ -4,6 +4,7 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { AccessDeniedState } from "@/components/rbac/access-denied-state";
 import { authorizeClinicPermission } from "@/lib/auth/guards";
 import { loadUserProfileRecord } from "@/lib/dashboard/data";
+import { loadOnlineBookingLaunchStatus } from "@/lib/online-booking/data";
 import { isValidUuid } from "@/lib/rbac/invitations";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +34,10 @@ export default async function ClinicDetailsPage({
   );
 
   const { supabase, user, memberships, clinic, role } = access.context;
-  const profile = await loadUserProfileRecord(supabase, user);
+  const [profile, globalLaunchEnabled] = await Promise.all([
+    loadUserProfileRecord(supabase, user),
+    loadOnlineBookingLaunchStatus(supabase),
+  ]);
 
   return (
     <DashboardShell
@@ -47,7 +51,11 @@ export default async function ClinicDetailsPage({
       userAvatarUrl={profile.avatarUrl}
     >
       {access.authorized ? (
-        <ClinicDetailsView clinic={clinic} role={role} />
+        <ClinicDetailsView
+          clinic={clinic}
+          role={role}
+          globalLaunchEnabled={globalLaunchEnabled}
+        />
       ) : (
         <AccessDeniedState
           embedded

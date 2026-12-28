@@ -268,7 +268,7 @@ export function validateAssociateDoctorInput(input: AssociateDoctorInput): Docto
   clinicMemberId: string;
   consultationFee: number;
   appointmentDuration: DoctorDurationOption;
-  onlineBookingEnabled: false;
+  onlineBookingEnabled: boolean;
 }> {
   const fieldErrors: Record<string, string> = {};
 
@@ -291,9 +291,12 @@ export function validateAssociateDoctorInput(input: AssociateDoctorInput): Docto
     fieldErrors.appointmentDuration = durationResult.error;
   }
 
-  if (input.onlineBookingEnabled === true) {
+  if (
+    input.onlineBookingEnabled !== undefined &&
+    typeof input.onlineBookingEnabled !== "boolean"
+  ) {
     fieldErrors.onlineBookingEnabled =
-      "Online booking remains disabled during the current MVP phase.";
+      "Online booking setting must be true or false.";
   }
 
   if (Object.keys(fieldErrors).length > 0 || !feeResult.ok || !durationResult.ok) {
@@ -311,7 +314,7 @@ export function validateAssociateDoctorInput(input: AssociateDoctorInput): Docto
       clinicMemberId: input.clinicMemberId,
       consultationFee: feeResult.value,
       appointmentDuration: durationResult.value,
-      onlineBookingEnabled: false,
+      onlineBookingEnabled: Boolean(input.onlineBookingEnabled ?? false),
     },
   };
 }
@@ -323,7 +326,7 @@ export function validateClinicDoctorSettingsInput(
   clinicDoctorId: string;
   consultationFee: number;
   appointmentDuration: DoctorDurationOption;
-  onlineBookingEnabled: false;
+  onlineBookingEnabled: boolean;
   expectedScheduleVersion: number | null;
 }> {
   const fieldErrors: Record<string, string> = {};
@@ -347,9 +350,12 @@ export function validateClinicDoctorSettingsInput(
     fieldErrors.appointmentDuration = durationResult.error;
   }
 
-  if (input.onlineBookingEnabled === true) {
+  if (
+    input.onlineBookingEnabled !== undefined &&
+    typeof input.onlineBookingEnabled !== "boolean"
+  ) {
     fieldErrors.onlineBookingEnabled =
-      "Online booking remains disabled during the current MVP phase.";
+      "Online booking setting must be true or false.";
   }
 
   let normalizedExpectedVersion: number | null = null;
@@ -380,7 +386,7 @@ export function validateClinicDoctorSettingsInput(
       clinicDoctorId: input.clinicDoctorId,
       consultationFee: feeResult.value,
       appointmentDuration: durationResult.value,
-      onlineBookingEnabled: false,
+      onlineBookingEnabled: Boolean(input.onlineBookingEnabled ?? false),
       expectedScheduleVersion: normalizedExpectedVersion,
     },
   };

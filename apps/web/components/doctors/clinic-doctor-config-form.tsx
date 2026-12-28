@@ -3,7 +3,7 @@
 import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircleOutlined, SaveOutlined } from "@ant-design/icons";
-import { Alert, Button, Form, Input, Select, Tag, Typography } from "antd";
+import { Alert, Button, Form, Input, Select, Switch, Typography } from "antd";
 import { updateClinicDoctorSettingsAction } from "@/lib/doctors/actions";
 import {
   DOCTOR_DURATION_OPTIONS,
@@ -21,6 +21,7 @@ export function ClinicDoctorConfigForm({
   initialConsultationFee,
   initialAppointmentDuration,
   initialScheduleVersion,
+  initialOnlineBookingEnabled = false,
   doctorStatus,
 }: {
   clinicId: string;
@@ -30,6 +31,7 @@ export function ClinicDoctorConfigForm({
   initialConsultationFee: number;
   initialAppointmentDuration: number;
   initialScheduleVersion: number;
+  initialOnlineBookingEnabled?: boolean;
   doctorStatus: ClinicDoctorStatus;
 }) {
   const router = useRouter();
@@ -40,6 +42,9 @@ export function ClinicDoctorConfigForm({
   );
   const [appointmentDuration, setAppointmentDuration] = useState<number>(
     initialAppointmentDuration
+  );
+  const [onlineBookingEnabled, setOnlineBookingEnabled] = useState<boolean>(
+    Boolean(initialOnlineBookingEnabled)
   );
   const [scheduleVersion, setScheduleVersion] = useState<number>(
     initialScheduleVersion
@@ -60,7 +65,7 @@ export function ClinicDoctorConfigForm({
       clinicDoctorId,
       consultationFee,
       appointmentDuration,
-      onlineBookingEnabled: false,
+      onlineBookingEnabled,
       expectedScheduleVersion: scheduleVersion,
     });
 
@@ -80,7 +85,7 @@ export function ClinicDoctorConfigForm({
         clinicDoctorId,
         consultationFee: validated.data.consultationFee,
         appointmentDuration: validated.data.appointmentDuration,
-        onlineBookingEnabled: false,
+        onlineBookingEnabled: validated.data.onlineBookingEnabled,
         expectedScheduleVersion: validated.data.expectedScheduleVersion,
       });
 
@@ -207,15 +212,18 @@ export function ClinicDoctorConfigForm({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm">
           <div>
             <Text strong className="text-slate-900">
-              Online Booking
+              Online Self-Service Booking
             </Text>
             <Text type="secondary" className="block text-xs">
-              Online patient booking remains disabled during the current MVP phase.
+              Allow patients to view slots and book this doctor online (subject to clinic master toggle and platform launch switch).
             </Text>
           </div>
-          <Tag className="m-0 border-slate-300 bg-white text-slate-700">
-            Disabled
-          </Tag>
+          <Switch
+            aria-label="Enable online booking for this doctor"
+            checked={onlineBookingEnabled}
+            disabled={isPending || isInactive}
+            onChange={(checked) => setOnlineBookingEnabled(checked)}
+          />
         </div>
 
         <Button

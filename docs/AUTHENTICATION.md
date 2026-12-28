@@ -125,6 +125,7 @@ Never place `SUPABASE_SERVICE_ROLE_KEY` or `sb_secret_...` in `NEXT_PUBLIC_*` va
 - **Anti-Enumeration:** Registration and forgot-password flows return consistent generic responses when email confirmation is enabled.
 - **No Credential Storage or Logging:** Passwords, OTP hashes, and tokens are never stored in `public.*` tables or logged by Server Actions.
 - **Strict RLS Preservation:** All database queries in guards and onboarding/dashboard placeholders rely on the authenticated user's session and existing Phase 2.1 RLS policies.
+- **Passwordless Patient OTP & Onboarding Isolation (`Phase 3.5`):** Public `/book/[clinicSlug]` uses Supabase Auth email OTP (`signInWithOtp` / `verifyOtp({ type: 'email' })`) + `enroll_patient_portal_account()` (`private.patient_only_accounts`). Patient-only OTP sessions are blocked at `/post-auth` and `/onboarding` (`PatientPortalIsolationNotice`), denied clinic/doctor profile creation (`403`), and gated by a 30-minute recent authentication check (`private.assert_recent_online_auth`) when reading linked patients, viewing online confirmations, or booking online. See [`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md).
 
 ---
 

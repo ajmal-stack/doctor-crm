@@ -9,6 +9,9 @@ export type PatientGender = Enums<"patient_gender">;
 export type PatientContactRelation = Enums<"patient_contact_relation">;
 export type AppointmentStatus = Enums<"appointment_status">;
 export type AppointmentBookingSource = Enums<"appointment_booking_source">;
+export type OnlineVerificationMode = Enums<"online_verification_mode">;
+export type PatientAccountLinkStatus = Enums<"patient_account_link_status">;
+export type PatientAccountLinkRelation = Enums<"patient_account_link_relation">;
 export type InvitableClinicRole = "manager" | "doctor" | "receptionist";
 
 export const CLINIC_ROLES: readonly ClinicRole[] = [

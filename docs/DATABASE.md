@@ -21,7 +21,7 @@ Although initial onboarding targets single-doctor clinics, every tenant resource
    - Phase 3.1 (`20261224114007`) added self-service `public.doctor_profiles` and clinic-specific `public.clinic_doctors` joined by composite foreign keys to `(clinic_members.clinic_id, user_id, id)`, allowing practicing `owner` and `doctor` members to practice independently across clinics without duplicating membership rows.
 
 3. **Private Infrastructure Isolation (`private` Schema)**
-   - Internal security helpers, rate-limiting counters (`private.rate_limits`), per-clinic patient identifier counters (`private.clinic_patient_counters`), and per-clinic appointment reference counters (`private.clinic_appointment_counters`) live inside the non-exposed `private` schema with RLS enabled and explicit deny protections for `anon` and `authenticated`.
+   - Internal security helpers, rate-limiting counters (`private.rate_limits`), per-clinic patient identifier counters (`private.clinic_patient_counters`), per-clinic appointment reference counters (`private.clinic_appointment_counters`), global online booking launch feature flags (`private.platform_feature_flags`), isolated QA clinic allowlist (`private.online_booking_qa_clinics`), and patient-only portal isolation accounts (`private.patient_only_accounts`) live inside the non-exposed `private` schema with RLS enabled and explicit deny protections for `anon` and `authenticated`.
 
 3. **Atomic Clinic Provisioning**
    - Direct `INSERT` privileges on `public.clinics` are revoked from `authenticated` and `anon`. Clinics are provisioned exclusively through `public.create_clinic_with_owner(...)` (`SECURITY INVOKER`, `set search_path = ''`) delegating to `private.provision_clinic_with_owner(...)` (`SECURITY DEFINER` in the unexposed `private` schema, strict `auth.uid()` verification, restricted to `authenticated` and `service_role`).
@@ -60,6 +60,9 @@ erDiagram
   CLINICS ||--o{ PATIENTS : "1:N (clinic_id)"
   PROFILES ||--o{ PATIENTS : "created (RESTRICT), updated/archived (SET NULL)"
   PATIENTS ||--o{ APPOINTMENTS : "1:N (clinic_id, patient_id)"
+  PATIENTS ||--o| PATIENT_ACCOUNT_LINKS : "1:0..1 (clinic_id, patient_id)"
+  PROFILES ||--o{ PATIENT_ACCOUNT_LINKS : "1:N links (user_id / created_by)"
+  PATIENT_ACCOUNT_LINKS |o--o{ APPOINTMENTS : "0..N online bookings (clinic_id, online_patient_link_id)"
   CLINIC_DOCTORS ||--o{ APPOINTMENTS : "1:N (clinic_id, clinic_doctor_id, doctor_profile_id, doctor_user_id)"
   PROFILES ||--o{ APPOINTMENTS : "created (RESTRICT), updated (SET NULL)"
 
@@ -128,6 +131,12 @@ erDiagram
     text logo_url
     integer appointment_duration
     boolean online_booking_enabled
+    integer online_booking_min_lead_minutes
+    integer online_booking_max_days
+    integer online_booking_max_active_per_user
+    online_verification_mode online_booking_verification_mode
+    text public_booking_display_address
+    text public_booking_contact_phone
     timestamptz updated_at
   }
 
@@ -263,6 +272,9 @@ erDiagram
     integer schedule_version
     appointment_status status
     appointment_booking_source booking_source
+    text booking_actor_type
+    smallint request_hash_version
+    uuid online_patient_link_id FK
     uuid idempotency_key
     text request_hash
     integer version
@@ -272,10 +284,46 @@ erDiagram
     timestamptz updated_at
   }
 
+  PATIENT_ACCOUNT_LINKS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid patient_id FK
+    uuid user_id FK
+    patient_account_link_relation relationship_label
+    patient_account_link_status link_status
+    text verified_email
+    online_verification_mode verification_method
+    text privacy_notice_version
+    timestamptz privacy_acknowledged_at
+    timestamptz linked_at
+    timestamptz revoked_at
+    uuid created_by FK
+    timestamptz updated_at
+  }
+
   PRIVATE_CLINIC_APPOINTMENT_COUNTERS {
     uuid clinic_id PK
     bigint last_value
     timestamptz updated_at
+  }
+
+  PRIVATE_PLATFORM_FEATURE_FLAGS {
+    text flag_key PK
+    boolean enabled
+    text description
+    timestamptz updated_at
+  }
+
+  PRIVATE_ONLINE_BOOKING_QA_CLINICS {
+    uuid clinic_id PK
+    text note
+    timestamptz created_at
+  }
+
+  PRIVATE_PATIENT_ONLY_ACCOUNTS {
+    uuid user_id PK
+    text created_source
+    timestamptz created_at
   }
 ```
 
@@ -296,7 +344,10 @@ erDiagram
 | `public.schedule_exception_type` | `full_day_off`, `custom_window` | `doctor_schedule_exceptions.exception_type` |
 | `public.schedule_exception_reason` | `doctor_leave`, `clinic_holiday`, `partial_leave`, `extra_hours`, `schedule_override` | `doctor_schedule_exceptions.reason_category` |
 | `public.appointment_status` | `scheduled`, `checked_in`, `in_progress`, `completed`, `cancelled`, `no_show` | `appointments.status` *(MVP locked to `'scheduled'`)* |
-| `public.appointment_booking_source` | `staff`, `walk_in`, `online` | `appointments.booking_source` *(MVP locked to `'staff'`)* |
+| `public.appointment_booking_source` | `staff`, `walk_in`, `online` | `appointments.booking_source` |
+| `public.online_verification_mode` | `email_otp` | `clinic_settings.online_booking_verification_mode`, `patient_account_links.verification_method` |
+| `public.patient_account_link_status` | `active`, `revoked` | `patient_account_links.link_status` |
+| `public.patient_account_link_relation` | `self`, `parent`, `spouse`, `child`, `sibling`, `guardian`, `other` | `patient_account_links.relationship_label` |
 
 ---
 
@@ -387,10 +438,16 @@ Per-clinic configuration (`1:1` with `clinics`).
 | `currency` | `text` | `NO` | `'INR'` | Baseline `currency ~ '^[A-Z]{3}$'` + temporary MVP `clinic_settings_mvp_currency_check (currency = 'INR')` |
 | `logo_url` | `text` | `YES` | `NULL` | Branding image URL |
 | `appointment_duration` | `integer` | `NO` | `15` | Baseline `between 5 and 240` + temporary MVP `clinic_settings_mvp_appointment_duration_check (appointment_duration in (10, 15, 20, 30))` |
-| `online_booking_enabled` | `boolean` | `NO` | `false` | Temporary MVP `clinic_settings_mvp_online_booking_check (online_booking_enabled = false)` |
+| `online_booking_enabled` | `boolean` | `NO` | `false` | Per-clinic public booking toggle (`update_clinic_online_booking_settings`, Phase 3.5 lifted `MVP = false` lock) |
+| `online_booking_min_lead_minutes` | `integer` | `NO` | `60` | `CHECK IN (0, 15, 30, 60, 120, 240, 1440)` |
+| `online_booking_max_days` | `integer` | `NO` | `14` | `CHECK BETWEEN 1 AND 30` |
+| `online_booking_max_active_per_user` | `integer` | `NO` | `3` | `CHECK BETWEEN 1 AND 5` |
+| `online_booking_verification_mode` | `public.online_verification_mode` | `NO` | `'email_otp'` | Passwordless email verification mode (`Phase 3.5`) |
+| `public_booking_display_address` | `text` | `YES` | `NULL` | Optional public clinic address (`2..300` single-line trimmed) |
+| `public_booking_contact_phone` | `text` | `YES` | `NULL` | Optional public clinic phone (`^\+91[1-9][0-9]{9}$`) |
 | `updated_at` | `timestamptz` | `NO` | `now()` | Maintained by `set_clinic_settings_updated_at` trigger (not directly updatable by clients) |
 
-> **Temporary MVP Constraints Note:** `clinic_settings_mvp_timezone_check`, `clinic_settings_mvp_currency_check`, `clinic_settings_mvp_appointment_duration_check`, and `clinic_settings_mvp_online_booking_check` intentionally lock single-clinic Indian MVP defaults at the database level. Future multi-region or online-booking phases can drop and widen these named constraints independently via incremental migrations without altering historical rows.
+> **Temporary MVP Constraints Note:** `clinic_settings_mvp_timezone_check`, `clinic_settings_mvp_currency_check`, and `clinic_settings_mvp_appointment_duration_check` intentionally lock single-clinic Indian timezone/currency/duration defaults at the database level (`clinic_settings_mvp_online_booking_check` and `clinic_doctors` online-booking `false` locks were dropped in Phase 3.5 `20261225200930`).
 
 ### 7. `public.audit_logs`
 Append-only audit log supporting both clinic-scoped (`clinic_id IS NOT NULL`) and platform-level (`clinic_id IS NULL`) events. `metadata` is size-capped at `16384` bytes, and `prevent_audit_log_mutation()` blocks `anon`/`authenticated`/`authenticator` mutations.
@@ -436,7 +493,7 @@ Tenant-scoped association linking a clinic, `clinic_members`, and `doctor_profil
 | `consultation_fee` | `numeric(10,2)` | `NO` | `0.00` | Finite 2-decimal `0.00..1000000.00` |
 | `appointment_duration` | `integer` | `NO` | `15` | MVP `IN (10, 15, 20, 30)` |
 | `schedule_version` | `integer` | `NO` | `1` | Authoritative schedule revision (`>= 1`, bumped by schedule/exception/duration writes) |
-| `online_booking_enabled` | `boolean` | `NO` | `false` | MVP locked `false` |
+| `online_booking_enabled` | `boolean` | `NO` | `false` | Per-practitioner online booking opt-in (`Phase 3.5` lifted `MVP = false` lock; configured via owner RPCs) |
 | `status` | `public.clinic_doctor_status` | `NO` | `'active'` | Lifecycle synchronized with `clinic_members` via `sync_clinic_doctor_on_member_change` |
 | `created_at` | `timestamptz` | `NO` | `now()` | Creation timestamp |
 | `updated_at` | `timestamptz` | `NO` | `now()` | Maintained by `set_clinic_doctors_updated_at` |
@@ -474,9 +531,12 @@ Strictly clinic-scoped patient demographics (`RPC-only` access: all direct table
 RPC-only practitioner availability and whole-date replacement exception tables anchored to `public.clinic_doctors (clinic_id, id)` (`ON DELETE RESTRICT`). Uses `extensions.btree_gist` half-open `[start_minute, end_minute)` `int4range` exclusion constraints (`doctor_weekly_availability_no_overlap` and `doctor_schedule_exceptions_no_overlap`) supporting `[0, 1440)` and rejecting seconds/fractional/overnight/contradictory entries. See [`docs/SCHEDULES.md`](./SCHEDULES.md) for full column, constraint, and generated-column specifications.
 
 ### 12. `public.appointments`
-RPC-only booked appointments anchoring clinic patients (`clinic_id, patient_id`) and clinic doctors (`clinic_id, clinic_doctor_id, doctor_profile_id, doctor_user_id`), enforcing global cross-clinic practitioner overlap exclusion and same-clinic patient overlap exclusion via GiST `[)` `tstzrange` constraints plus snapshot immutability triggers (`guard_appointment_invariants`). See [`docs/APPOINTMENTS.md`](./APPOINTMENTS.md).
+RPC-only booked appointments anchoring clinic patients (`clinic_id, patient_id`) and clinic doctors (`clinic_id, clinic_doctor_id, doctor_profile_id, doctor_user_id`), enforcing global cross-clinic practitioner overlap exclusion and same-clinic patient overlap exclusion via GiST `[)` `tstzrange` constraints plus snapshot immutability triggers (`guard_appointment_invariants`). Extended in Phase 3.5 with `booking_actor_type` (`'clinic_staff' | 'patient_account'`), `request_hash_version` (`1 | 2`), and `online_patient_link_id` (`patient_account_links(clinic_id, id)`). See [`docs/APPOINTMENTS.md`](./APPOINTMENTS.md) and [`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md).
 
-### 13. `private.clinic_patient_counters` & `private.clinic_appointment_counters` (Private Infrastructure Tables)
+### 13. `public.patient_account_links`
+RPC-only clinic-scoped link table associating verified OTP `auth.users` / `public.profiles` accounts (`user_id`, `verified_email`) with `public.patients` (`clinic_id, patient_id`) and tracking relationship (`self`, dependents), privacy notice acceptance (`privacy_notice_version`, `privacy_acknowledged_at`), and non-reactivable revocation (`link_status`, `guard_patient_account_link_invariants()`). Enforces one link per `(clinic_id, patient_id)` and at most one active `'self'` link per `(clinic_id, user_id)`. See [`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md).
+
+### 14. `private.clinic_patient_counters` & `private.clinic_appointment_counters` (Private Infrastructure Tables)
 Internal per-clinic monotonic counter allocation backing `private.next_patient_code(uuid)` (`PAT-XXXXXX`) and `private.next_appointment_code(uuid)` (`APT-XXXXXX`). RLS is enabled with `*_deny_all` (`PUBLIC`, `anon`, `authenticated` zero grants).
 
 | Column | Type | Nullable | Default | Constraints / Notes |
@@ -485,18 +545,24 @@ Internal per-clinic monotonic counter allocation backing `private.next_patient_c
 | `last_value` | `bigint` | `NO` | `0` | Monotonic counter `0..9999999999` (`54000` exhaustion guard) |
 | `updated_at` | `timestamptz` | `NO` | `now()` | Last allocation time |
 
-### 14. `private.rate_limits` (Private Infrastructure Table)
+### 15. `private.rate_limits` (Private Infrastructure Table)
 Internal fixed-window RPC throttling table backing `private.consume_rate_limit(text, text)` and `private.cleanup_expired_rate_limits(interval, integer)`. RLS is enabled with restrictive policy `rate_limits_deny_anon_authenticated` (`anon`, `authenticated`); `PUBLIC`, `anon`, and `authenticated` hold zero grants (`postgres`/`service_role` only).
 
 | Column | Type | Nullable | Default | Constraints / Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | `bucket` | `text` | `NO` | — | PK part 1 (allowlisted RPC bucket identifier) |
-| `subject` | `text` | `NO` | — | PK part 2 (`auth.uid()` or `<clinic_id>:<auth.uid()>`) |
+| `subject` | `text` | `NO` | — | PK part 2 (`auth.uid()`, `<clinic_id>:<auth.uid()>`, or bounded public keys) |
 | `window_start` | `timestamptz` | `NO` | — | PK part 3 (tumbling epoch window boundary) |
 | `attempts` | `integer` | `NO` | `1` | Capped attempt counter inside window |
 | `expires_at` | `timestamptz` | `NO` | — | Indexed expiry (`rate_limits_expires_at_idx`) for bounded cleanup |
 | `created_at` | `timestamptz` | `NO` | `now()` | Window creation timestamp |
 | `updated_at` | `timestamptz` | `NO` | `now()` | Latest attempt timestamp |
+
+### 16. `private.platform_feature_flags`, `private.online_booking_qa_clinics` & `private.patient_only_accounts` (Private Control Tables)
+Phase 3.5 non-exposed control tables protected by RLS `*_deny_all` (`anon`, `authenticated`) and `REVOKE ALL`:
+- `private.platform_feature_flags`: Global release switches (`flag_key PK`, `enabled DEFAULT false`, `description`, `updated_at`), currently holding `online_booking_launch_enabled = false`.
+- `private.online_booking_qa_clinics`: Temporary QA clinic override allowlist (`clinic_id PK`, `note`, `created_at`) allowing live QA without touching production clinics or flipping the global launch flag.
+- `private.patient_only_accounts`: Registry (`user_id PK`, `created_source = 'online_booking'`, `created_at`) isolating passwordless patient OTP accounts from clinic creation and staff onboarding (`docs/ONLINE-BOOKING.md`).
 
 ---
 
@@ -573,7 +639,16 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 | `appointments` | `idx_appointments_clinic_date_start` | `(clinic_id, appointment_date, start_at, id)` | Bounded 31-day directory keyset pagination |
 | `appointments` | `idx_appointments_clinic_doctor_user_date` | `(clinic_id, doctor_user_id, appointment_date, start_at)` | Own-doctor appointment scope reads |
 | `appointments` | `idx_appointments_created_by` / `_updated_by` | `(created_by)` / `(updated_by) WHERE updated_by IS NOT NULL` | Actor FK covering indexes |
+| `appointments` | `idx_appointments_clinic_online_actor` | `(clinic_id, created_by, status, start_at) WHERE booking_source = 'online'` | Per-user online active booking cap checks |
+| `appointments` | `idx_appointments_online_patient_link` | `(clinic_id, online_patient_link_id) WHERE online_patient_link_id IS NOT NULL` | Partial FK covering index for `online_patient_link_id` |
+| `patient_account_links` | `patient_account_links_pkey` | `UNIQUE (id)` | PK |
+| `patient_account_links` | `patient_account_links_clinic_id_id_key` | `UNIQUE (clinic_id, id)` | Tenant-scoped composite FK target for `appointments` |
+| `patient_account_links` | `patient_account_links_clinic_patient_key` | `UNIQUE (clinic_id, patient_id)` | One link row per `(clinic_id, patient_id)` |
+| `patient_account_links` | `patient_account_links_one_active_self_idx` | `UNIQUE (clinic_id, user_id) WHERE link_status = 'active' AND relationship_label = 'self'` | At most one active Self link per user per clinic |
+| `patient_account_links` | `idx_patient_account_links_clinic_user_status` | `(clinic_id, user_id, link_status, linked_at DESC)` | Ordered online linked-patient portal reads |
+| `patient_account_links` | `idx_patient_account_links_user_id` / `_created_by` | `(user_id)` / `(created_by)` | User & actor FK covering indexes |
 | `private.clinic_patient_counters` / `_appointment_counters` | `*_pkey` | `UNIQUE (clinic_id)` | Per-clinic atomic sequence counter PKs |
+| `private.platform_feature_flags` / `_online_booking_qa_clinics` / `_patient_only_accounts` | `*_pkey` | `UNIQUE (flag_key)` / `UNIQUE (clinic_id)` / `UNIQUE (user_id)` | Private control table PKs |
 | `private.rate_limits` | `rate_limits_pkey` | `UNIQUE (bucket, subject, window_start)` | Composite fixed-window rate-limit counter PK |
 | `private.rate_limits` | `rate_limits_expires_at_idx` | `(expires_at)` | Indexed expired-counter cleanup |
 
@@ -582,7 +657,7 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
 ## Security, RLS & Future Auth/RBAC Contracts
 
 ### Deny-by-Default & Least-Privilege Grants
-- `anon` and `PUBLIC` have **zero privileges** on all 13 `public` tables and zero `TO anon` RLS policies.
+- `anon` and `PUBLIC` have **zero direct table privileges** on all 14 `public` tables and zero `TO anon` RLS policies. In Phase 3.5 (`20261228174639`), `anon` received `USAGE ON SCHEMA private` strictly to permit invoking the two `public.*` `SECURITY INVOKER` public booking read wrappers (`get_public_clinic_booking_profile`, `get_public_doctor_available_slots`), with `anon` `EXECUTE` in `private` strictly restricted to those two functions (`PUBLIC` holds `0` function `EXECUTE` grants in `private`).
 - Default `authenticated` privileges were explicitly revoked across all tables and replaced with least-privilege table and column grants:
   - `public.profiles`: `authenticated` holds `SELECT` and column-scoped `UPDATE (full_name, phone, avatar_url)` constrained by `profiles_update_own` (`id` / `created_at` / `updated_at` and direct `INSERT`/`DELETE` revoked).
   - `public.clinics`: `authenticated` holds `SELECT` only (`clinics_select_member_or_admin`). Direct `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` were revoked from `PUBLIC`, `anon`, and `authenticated` in Phase 2.5 (`20261222171527`); clinic provisioning runs exclusively via `create_clinic_with_owner(...)`.
@@ -594,9 +669,10 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
   - `public.doctor_profiles` & `public.clinic_doctors`: `SELECT` only for authorized `authenticated` roles; `INSERT`/`UPDATE`/`DELETE` revoked from `PUBLIC`/`anon`/`authenticated` (mutations restricted to self-service and clinic-owner RPCs; `platform_admins` excluded from clinical access).
   - `public.patients`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are completely revoked from `PUBLIC`, `anon`, and `authenticated` (with defense-in-depth `patients_select_authorized` RLS enabled); all reads and writes operate solely through `get_clinic_patients`, `get_clinic_patient_details`, `check_patient_duplicates`, `create_patient`, `update_patient`, and `update_patient_status`.
   - `public.doctor_weekly_availability` & `public.doctor_schedule_exceptions`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated`; RLS is enabled with restrictive deny policies (`doctor_weekly_availability_deny_direct`, `doctor_schedule_exceptions_deny_direct`), routing all access strictly through the Phase 3.3 RPCs (`get_clinic_doctor_schedule`, `replace_doctor_weekly_schedule`, `get_doctor_schedule_exceptions`, `replace_doctor_date_schedule`, `get_doctor_available_slots`).
-  - `public.appointments`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated` (with defense-in-depth `appointments_select_authorized` RLS enabled); all access executes exclusively through `create_appointment`, `get_clinic_appointments`, `get_clinic_appointment_details`, and `get_clinic_appointment_summary`.
-  - `private.clinic_patient_counters`, `private.clinic_appointment_counters` & `private.rate_limits`: Zero `PUBLIC`, `anon`, or `authenticated` grants; RLS enabled on all three with explicit deny policies (`clinic_patient_counters_deny_all`, `clinic_appointment_counters_deny_all`, `rate_limits_deny_anon_authenticated`).
-- RLS is enabled on **all 16 application and infrastructure tables** (`13` `public` + `3` `private`).
+  - `public.appointments`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated` (with defense-in-depth `appointments_select_authorized` RLS enabled); all access executes exclusively through `create_appointment`, `create_online_appointment`, `get_clinic_appointments`, `get_clinic_appointment_details`, `get_clinic_appointment_summary`, `get_my_online_appointment_details`, and `get_my_online_appointment_details_by_slug`.
+  - `public.patient_account_links`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated` with RLS `patient_account_links_deny_all`; managed exclusively via `get_my_online_booking_patients` and `create_online_appointment`.
+  - `private.clinic_patient_counters`, `private.clinic_appointment_counters`, `private.rate_limits`, `private.platform_feature_flags`, `private.online_booking_qa_clinics` & `private.patient_only_accounts`: Zero `PUBLIC`, `anon`, or `authenticated` grants; RLS enabled on all six private tables with explicit deny policies (`*_deny_all` / `rate_limits_deny_anon_authenticated`).
+- RLS is enabled on **all 20 application and infrastructure tables** (`14` `public` + `6` `private`).
 
 ### Security Functions (`private` Schema)
 Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where privileged lookups or trigger execution are required):
@@ -658,6 +734,35 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 24. `20261225111905_phase_3_4_grant_appointment_rpc_exec.sql` — granted `EXECUTE` on the 4 wrapped `private.*` appointment RPC implementations to `authenticated` & `service_role` for `SECURITY INVOKER` delegation.
 25. `20261225112033_phase_3_4_fix_fee_changed_btrim.sql` — qualified `pg_catalog.btrim(pg_catalog.to_char(...))` inside `private.create_appointment` for `FEE_CHANGED` message formatting under `search_path = ''`.
 26. `20261225184735_phase_3_4_require_fee_confirmation_and_hash.sql` — removed the optional `DEFAULT NULL` on `p_expected_consultation_fee` across `public.create_appointment` and `private.create_appointment`, rejected explicit `NULL` fees with `400 VALIDATION_ERROR`, and included canonical 2-decimal `expected_consultation_fee` inside `private.compute_appointment_request_hash(...)`. See [`docs/APPOINTMENTS.md`](./APPOINTMENTS.md).
+27. `20261225200919_phase_3_5_1a_online_enums_and_clinic_settings.sql` — added `online_verification_mode`, `patient_account_link_status`, and `patient_account_link_relation` enums, reserved online-booking clinic slugs (`/book`, `/booking`, `/my-appointments`), and extended `public.clinic_settings` with lead notice, horizon, active cap, verification mode, and public booking address/phone columns + checks.
+28. `20261225200930_phase_3_5_1b_clinic_settings_and_doctor_online_flags.sql` — removed temporary MVP `online_booking_enabled = false` locks on `clinic_settings` and `clinic_doctors` while keeping `clinic_settings.online_booking_enabled` defaulting to `false`.
+29. `20261225201038_phase_3_5_1c_launch_flags_and_qa_clinics.sql` — created `private.platform_feature_flags` (`online_booking_launch_enabled = false`) and `private.online_booking_qa_clinics` with strict RLS deny policies and zero client grants.
+30. `20261225201506_phase_3_5_1d_patient_only_table_and_trigger.sql` — created `private.patient_only_accounts` and updated `private.handle_new_user()` to safely support passwordless email OTP signups without breaking profile creation.
+31. `20261225201515_phase_3_5_1e_account_guards_and_portal_status.sql` — updated `private.can_create_clinic()` and internal helpers so `patient_only` OTP accounts remain isolated from clinic creation and onboarding.
+32. `20261225201528_phase_3_5_1f_portal_status_rpc.sql` — added `public.get_account_portal_status()`, `public.can_create_clinic()`, and `public.get_online_booking_launch_status()` wrappers and implementations.
+33. `20261225201537_phase_3_5_1g_patient_account_links.sql` — created `public.patient_account_links` linking clinics, `patients`, `profiles`, verified email, relationship, privacy notice acceptance, and revocation state.
+34. `20261225202627_phase_3_5_1h_patient_link_indexes_and_rls.sql` — added covering/unique indexes (`patient_account_links_clinic_id_id_key`, `patient_account_links_clinic_patient_key`, `patient_account_links_one_active_self_idx`, actor/user indexes) and `patient_account_links_deny_all` RLS.
+35. `20261225202719_phase_3_5_1i_patient_link_policy_and_triggers.sql` — attached `guard_patient_account_link_invariants` (blocking immutable edits and revoked link reactivation) and `set_patient_account_links_updated_at`.
+36. `20261225202729_phase_3_5_1j_appointments_online_columns.sql` — extended `public.appointments` with `booking_actor_type`, `request_hash_version`, `online_patient_link_id` composite FK, channel/actor invariant constraints, and online indexes.
+37. `20261225202737_phase_3_5_1k_appointment_guard.sql` — updated `guard_appointment_invariants()` to protect Phase 3.5 actor/hash/link fields from post-insert mutation.
+38. `20261225202748_phase_3_5_1l_appointment_hash_v2.sql` — added `private.compute_appointment_request_hash_v2(...)` preserving v1 replay parity while hashing channel + online new-patient payloads cleanly.
+39. `20261225202800_phase_3_5_1m_rate_limits_enroll_and_doc_guard.sql` — expanded `private.consume_rate_limit()` with all 10 Phase 3.5 buckets and constrained OTP portal enrollment & doctor profile guards against `patient_only` accounts.
+40. `20261225202815_phase_3_5_1n_enroll_and_doctor_guard.sql` — exposed `public.enroll_patient_portal_account()` (`SECURITY INVOKER`) and finalized doctor profile creation exclusion for `patient_only` accounts.
+41. `20261225202953_phase_3_5_2a_online_patient_insert_helper.sql` — implemented transactional `private.create_online_patient_and_link(...)` helper for atomic first-visit patient + `patient_account_links` insertion inside online booking subtransactions.
+42. `20261225203020_phase_3_5_2b_shared_booking_engine.sql` — unified appointment validation, monotonic 6-tier lock hierarchy, GiST conflict guards, v2 hash checks, and audit logging in `private.execute_appointment_booking(...)`.
+43. `20261225203219_phase_3_5_2c_staff_and_walkin_appointment_rpc.sql` — extended `create_appointment(..., p_booking_source DEFAULT 'staff')` to accept `'staff' | 'walk_in'` via the shared booking engine while rejecting `'online'`.
+44. `20261225203318_phase_3_5_2d_appointments_directory_filter.sql` — added `p_booking_source` filtering and returned `booking_actor_type` in `get_clinic_appointments(...)`.
+45. `20261225203432_phase_3_5_2e_appointment_detail_actor_mask.sql` — updated `get_clinic_appointment_details(...)` to mask online patient creators as `"Online Self-Service"`.
+46. `20261225204035_phase_3_5_3a_recent_online_auth.sql` — added `private.assert_recent_online_auth(...)` enforcing verified email + `<= 30` minute authentication freshness for sensitive online actions.
+47. `20261225204053_phase_3_5_3b_public_clinic_profile.sql` — added `public.get_public_clinic_booking_profile(p_clinic_slug)` with 3-layer launch gating and constant-subject `public_invalid_slug` throttling.
+48. `20261225204109_phase_3_5_3c_public_slots_rpc.sql` — added `public.get_public_doctor_available_slots(...)` with lead-time, max-days, and 7-day window enforcement.
+49. `20261225204342_phase_3_5_4a_my_online_patients_rpc.sql` — added `public.get_my_online_booking_patients(p_clinic_id)` listing only active caller-linked patients alongside active upcoming count and cap.
+50. `20261225204407_phase_3_5_4b_create_online_appointment_rpc.sql` — added `public.create_online_appointment(...)` supporting linked patients and atomic first-time online patient + link creation with active booking caps and privacy notice validation.
+51. `20261225204408_phase_3_5_4c_online_appointment_detail_rpc.sql` — added `public.get_my_online_appointment_details(p_clinic_id, p_appointment_id)` scoped strictly to the verified booking creator and active link.
+52. `20261225204423_phase_3_5_4d_clinic_online_settings_rpc.sql` — added owner-only `public.update_clinic_online_booking_settings(...)` with `clinic_settings_write` rate limiting and audit logging.
+53. `20261225204445_phase_3_5_4e_doctor_online_toggle_rpcs.sql` — exposed `p_online_booking_enabled` in `associate_doctor_with_clinic` and `update_clinic_doctor_settings`.
+54. `20261225204728_phase_3_5_4f_confirmation_by_slug_rpc.sql` — added `public.get_my_online_appointment_details_by_slug(p_clinic_slug, p_appointment_id)` preserving confirmation visibility even if clinic/doctor online toggles later turn off.
+55. `20261228174639_phase_3_5_5_grant_anon_usage_private_wrappers.sql` — granted `USAGE ON SCHEMA private` strictly to `anon` (preserving `0` `PUBLIC` grants and limiting `anon` `EXECUTE` in `private` exclusively to `get_public_clinic_booking_profile` and `get_public_doctor_available_slots`). See [`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md).
 
 ### Authoring & Applying New Migrations
 Never edit already-applied migration files or reset the remote database. Always create incremental migrations:

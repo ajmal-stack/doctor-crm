@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ClinicOnboardingWizard } from "@/components/onboarding/clinic-onboarding-wizard";
 import { MembershipRestrictedState } from "@/components/onboarding/membership-restricted-state";
+import { PatientPortalIsolationNotice } from "@/components/online-booking/patient-portal-isolation-notice";
 import { requireNoClinicMembership } from "@/lib/auth/guards";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +11,12 @@ export const metadata: Metadata = {
 };
 
 export default async function OnboardingPage() {
-  const { supabase, user, restrictedMemberships } =
+  const { supabase, user, restrictedMemberships, isPatientOnly } =
     await requireNoClinicMembership();
+
+  if (isPatientOnly) {
+    return <PatientPortalIsolationNotice email={user.email ?? ""} />;
+  }
 
   const { data: profile } = await supabase
     .from("profiles")

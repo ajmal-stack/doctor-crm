@@ -114,6 +114,7 @@ export function DoctorEditView({
             initialConsultationFee={doctor.consultationFee}
             initialAppointmentDuration={doctor.appointmentDuration}
             initialScheduleVersion={doctor.scheduleVersion}
+            initialOnlineBookingEnabled={doctor.onlineBookingEnabled}
             doctorStatus={doctor.doctorStatus}
           />
         </SectionCard>

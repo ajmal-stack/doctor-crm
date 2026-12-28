@@ -222,7 +222,8 @@ export function DoctorsDirectoryView({
             {formatDoctorFee(doc.consultationFee, doc.currency)}
           </div>
           <div className="text-xs text-slate-600">
-            {doc.appointmentDuration} min slot · Online booking off
+            {doc.appointmentDuration} min slot ·{" "}
+            {doc.onlineBookingEnabled ? "Online booking on" : "Online booking off"}
           </div>
         </div>
       ),

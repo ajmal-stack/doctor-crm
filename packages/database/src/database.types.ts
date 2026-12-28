@@ -19,6 +19,7 @@ export type Database = {
           appointment_code: string
           appointment_date: string
           appointment_duration_minutes: number
+          booking_actor_type: string
           booking_source: Database["public"]["Enums"]["appointment_booking_source"]
           clinic_doctor_id: string
           clinic_id: string
@@ -31,8 +32,10 @@ export type Database = {
           end_at: string
           id: string
           idempotency_key: string
+          online_patient_link_id: string | null
           patient_id: string
           request_hash: string
+          request_hash_version: number
           schedule_version: number
           start_at: string
           status: Database["public"]["Enums"]["appointment_status"]
@@ -46,6 +49,7 @@ export type Database = {
           appointment_code: string
           appointment_date: string
           appointment_duration_minutes: number
+          booking_actor_type?: string
           booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
           clinic_doctor_id: string
           clinic_id: string
@@ -58,8 +62,10 @@ export type Database = {
           end_at: string
           id?: string
           idempotency_key: string
+          online_patient_link_id?: string | null
           patient_id: string
           request_hash: string
+          request_hash_version?: number
           schedule_version: number
           start_at: string
           status?: Database["public"]["Enums"]["appointment_status"]
@@ -72,6 +78,7 @@ export type Database = {
           appointment_code?: string
           appointment_date?: string
           appointment_duration_minutes?: number
+          booking_actor_type?: string
           booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
           clinic_doctor_id?: string
           clinic_id?: string
@@ -84,8 +91,10 @@ export type Database = {
           end_at?: string
           id?: string
           idempotency_key?: string
+          online_patient_link_id?: string | null
           patient_id?: string
           request_hash?: string
+          request_hash_version?: number
           schedule_version?: number
           start_at?: string
           status?: Database["public"]["Enums"]["appointment_status"]
@@ -125,6 +134,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "appointments_online_patient_link_fkey"
+            columns: ["clinic_id", "online_patient_link_id"]
+            isOneToOne: false
+            referencedRelation: "patient_account_links"
+            referencedColumns: ["clinic_id", "id"]
           },
           {
             foreignKeyName: "appointments_patient_fkey"
@@ -390,6 +406,12 @@ export type Database = {
           currency: string
           logo_url: string | null
           online_booking_enabled: boolean
+          online_booking_max_active_per_user: number
+          online_booking_max_days: number
+          online_booking_min_lead_minutes: number
+          online_booking_verification_mode: Database["public"]["Enums"]["online_verification_mode"]
+          public_booking_contact_phone: string | null
+          public_booking_display_address: string | null
           timezone: string
           updated_at: string
         }
@@ -400,6 +422,12 @@ export type Database = {
           currency?: string
           logo_url?: string | null
           online_booking_enabled?: boolean
+          online_booking_max_active_per_user?: number
+          online_booking_max_days?: number
+          online_booking_min_lead_minutes?: number
+          online_booking_verification_mode?: Database["public"]["Enums"]["online_verification_mode"]
+          public_booking_contact_phone?: string | null
+          public_booking_display_address?: string | null
           timezone?: string
           updated_at?: string
         }
@@ -409,6 +437,12 @@ export type Database = {
           currency?: string
           logo_url?: string | null
           online_booking_enabled?: boolean
+          online_booking_max_active_per_user?: number
+          online_booking_max_days?: number
+          online_booking_min_lead_minutes?: number
+          online_booking_verification_mode?: Database["public"]["Enums"]["online_verification_mode"]
+          public_booking_contact_phone?: string | null
+          public_booking_display_address?: string | null
           timezone?: string
           updated_at?: string
         }
@@ -678,6 +712,87 @@ export type Database = {
           },
         ]
       }
+      patient_account_links: {
+        Row: {
+          clinic_id: string
+          created_by: string
+          id: string
+          link_status: Database["public"]["Enums"]["patient_account_link_status"]
+          linked_at: string
+          patient_id: string
+          privacy_acknowledged_at: string
+          privacy_notice_version: string
+          relationship_label: Database["public"]["Enums"]["patient_account_link_relation"]
+          revoked_at: string | null
+          updated_at: string
+          user_id: string
+          verification_method: Database["public"]["Enums"]["online_verification_mode"]
+          verified_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          clinic_id: string
+          created_by: string
+          id?: string
+          link_status?: Database["public"]["Enums"]["patient_account_link_status"]
+          linked_at?: string
+          patient_id: string
+          privacy_acknowledged_at?: string
+          privacy_notice_version: string
+          relationship_label?: Database["public"]["Enums"]["patient_account_link_relation"]
+          revoked_at?: string | null
+          updated_at?: string
+          user_id: string
+          verification_method?: Database["public"]["Enums"]["online_verification_mode"]
+          verified_email: string
+        }
+        Update: {
+          clinic_id?: string
+          created_by?: string
+          id?: string
+          link_status?: Database["public"]["Enums"]["patient_account_link_status"]
+          linked_at?: string
+          patient_id?: string
+          privacy_acknowledged_at?: string
+          privacy_notice_version?: string
+          relationship_label?: Database["public"]["Enums"]["patient_account_link_relation"]
+          revoked_at?: string | null
+          updated_at?: string
+          user_id?: string
+          verification_method?: Database["public"]["Enums"]["online_verification_mode"]
+          verified_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_account_links_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_account_links_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_account_links_patient_fkey"
+            columns: ["clinic_id", "patient_id"]
+            isOneToOne: true
+            referencedRelation: "patients"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "patient_account_links_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patients: {
         Row: {
           address: string | null
@@ -889,6 +1004,7 @@ export type Database = {
       }
       create_appointment: {
         Args: {
+          p_booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
           p_clinic_doctor_id: string
           p_clinic_id: string
           p_expected_consultation_fee: number
@@ -940,6 +1056,21 @@ export type Database = {
         }
         Returns: Json
       }
+      create_online_appointment: {
+        Args: {
+          p_clinic_doctor_id: string
+          p_clinic_id: string
+          p_expected_consultation_fee: number
+          p_expected_schedule_version: number
+          p_idempotency_key: string
+          p_new_patient?: Json
+          p_patient_id?: string
+          p_privacy_acknowledged?: boolean
+          p_privacy_notice_version?: string
+          p_start_at: string
+        }
+        Returns: Json
+      }
       create_patient: {
         Args: {
           p_address?: string
@@ -957,6 +1088,20 @@ export type Database = {
         }
         Returns: Json
       }
+      enroll_patient_portal_account: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      get_account_portal_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          account_type: string
+          can_create_clinic: boolean
+          has_active_membership: boolean
+          has_restricted_membership: boolean
+          is_patient_only: boolean
+        }[]
+      }
       get_associable_clinic_doctors: {
         Args: { p_clinic_id: string }
         Returns: {
@@ -973,6 +1118,7 @@ export type Database = {
           appointment_code: string
           appointment_date: string
           appointment_duration_minutes: number
+          booking_actor_type: string
           booking_source: Database["public"]["Enums"]["appointment_booking_source"]
           clinic_doctor_id: string
           clinic_id: string
@@ -1020,6 +1166,7 @@ export type Database = {
       }
       get_clinic_appointments: {
         Args: {
+          p_booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
           p_clinic_doctor_id?: string
           p_clinic_id: string
           p_cursor_id?: string
@@ -1209,6 +1356,90 @@ export type Database = {
         }
         Returns: Json
       }
+      get_my_online_appointment_details: {
+        Args: { p_appointment_id: string; p_clinic_id: string }
+        Returns: {
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          clinic_city: string
+          clinic_id: string
+          clinic_name: string
+          clinic_slug: string
+          clinic_state: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_professional_name: string
+          doctor_qualifications: string
+          doctor_specialization: string
+          end_at: string
+          id: string
+          patient_code: string
+          patient_full_name: string
+          public_booking_contact_phone: string
+          public_booking_display_address: string
+          relationship_label: Database["public"]["Enums"]["patient_account_link_relation"]
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+        }[]
+      }
+      get_my_online_appointment_details_by_slug: {
+        Args: { p_appointment_id: string; p_clinic_slug: string }
+        Returns: {
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          clinic_city: string
+          clinic_id: string
+          clinic_name: string
+          clinic_slug: string
+          clinic_state: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_professional_name: string
+          doctor_qualifications: string
+          doctor_specialization: string
+          end_at: string
+          id: string
+          patient_code: string
+          patient_full_name: string
+          public_booking_contact_phone: string
+          public_booking_display_address: string
+          relationship_label: Database["public"]["Enums"]["patient_account_link_relation"]
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+        }[]
+      }
+      get_my_online_booking_patients: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          active_upcoming_count: number
+          approximate_birth_year: number
+          date_of_birth: string
+          full_name: string
+          gender: Database["public"]["Enums"]["patient_gender"]
+          has_active_self_link: boolean
+          link_id: string
+          linked_at: string
+          max_active_per_user: number
+          patient_code: string
+          patient_id: string
+          phone: string
+          relationship_label: Database["public"]["Enums"]["patient_account_link_relation"]
+        }[]
+      }
+      get_online_booking_launch_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          global_launch_enabled: boolean
+        }[]
+      }
       get_own_doctor_profile: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1222,6 +1453,47 @@ export type Database = {
           specialization: string
           updated_at: string
           years_of_experience: number
+        }[]
+      }
+      get_public_clinic_booking_profile: {
+        Args: { p_clinic_slug: string }
+        Returns: {
+          city: string
+          clinic_id: string
+          clinic_name: string
+          clinic_slug: string
+          clinic_today: string
+          currency: string
+          doctors: Json
+          logo_url: string
+          online_booking_max_active_per_user: number
+          online_booking_max_days: number
+          online_booking_min_lead_minutes: number
+          online_booking_verification_mode: Database["public"]["Enums"]["online_verification_mode"]
+          public_booking_contact_phone: string
+          public_booking_display_address: string
+          state: string
+          timezone: string
+        }[]
+      }
+      get_public_doctor_available_slots: {
+        Args: {
+          p_clinic_doctor_id: string
+          p_clinic_slug: string
+          p_end_date?: string
+          p_start_date?: string
+        }
+        Returns: {
+          clinic_timezone: string
+          consultation_fee: number
+          currency: string
+          duration_minutes: number
+          end_local_time: string
+          schedule_version: number
+          slot_date: string
+          slot_end_at: string
+          slot_start_at: string
+          start_local_time: string
         }[]
       }
       get_user_profile_integrity_summary: {
@@ -1310,6 +1582,18 @@ export type Database = {
         }
         Returns: Json
       }
+      update_clinic_online_booking_settings: {
+        Args: {
+          p_clinic_id: string
+          p_max_active_per_user?: number
+          p_max_days?: number
+          p_min_lead_minutes?: number
+          p_online_booking_enabled: boolean
+          p_public_booking_contact_phone?: string
+          p_public_booking_display_address?: string
+        }
+        Returns: Json
+      }
       update_doctor_profile: {
         Args: {
           p_bio?: string
@@ -1364,6 +1648,16 @@ export type Database = {
       clinic_role: "owner" | "manager" | "doctor" | "receptionist"
       clinic_status: "active" | "inactive" | "suspended"
       invitation_status: "pending" | "accepted" | "revoked" | "expired"
+      online_verification_mode: "email_otp"
+      patient_account_link_relation:
+        | "self"
+        | "parent"
+        | "spouse"
+        | "child"
+        | "sibling"
+        | "guardian"
+        | "other"
+      patient_account_link_status: "active" | "revoked"
       patient_contact_relation:
         | "parent"
         | "spouse"
@@ -1521,6 +1815,17 @@ export const Constants = {
       clinic_role: ["owner", "manager", "doctor", "receptionist"],
       clinic_status: ["active", "inactive", "suspended"],
       invitation_status: ["pending", "accepted", "revoked", "expired"],
+      online_verification_mode: ["email_otp"],
+      patient_account_link_relation: [
+        "self",
+        "parent",
+        "spouse",
+        "child",
+        "sibling",
+        "guardian",
+        "other",
+      ],
+      patient_account_link_status: ["active", "revoked"],
       patient_contact_relation: [
         "parent",
         "spouse",

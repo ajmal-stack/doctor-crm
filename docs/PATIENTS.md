@@ -125,5 +125,14 @@ Routes integrated inside `DashboardShell` (`Workspace -> Patients` + Dashboard O
 3. Promoting `Content-Security-Policy-Report-Only` to enforced `Content-Security-Policy` after staging custom HTTPS domain soak testing.
 4. Automated daily backups / PITR require upgrading off Supabase Free tier (`tier_free`), whereas manual encrypted backup & restore verification testing can be evaluated independently of purchasing a paid Supabase subscription before onboarding live patients.
 5. Privileged multi-session concurrency verification in an authorized staging runner.
-6. Edge/proxy `?token=` log redaction (`/invite/accept`) and edge WAF throttling for public/SSR endpoints.
+6. Edge/proxy `?token=` log redaction (`/invite/accept`) and edge WAF throttling for public/SSR endpoints (`/book/*`).
 7. Formal DPDP Act (2023) / ABDM legal & clinical retention governance review prior to live patient rollout.
+
+---
+
+## 8. Phase 3.5 Online & Walk-In Integration
+
+Phase 3.5 (`docs/ONLINE-BOOKING.md`) builds directly on Phase 3.2's strict clinic-scoped `public.patients` architecture:
+- **Clinic-Scoped Patient Account Links (`public.patient_account_links`):** Verified OTP patient accounts link explicitly per `(clinic_id, patient_id)` without automatic cross-clinic discovery or automatic email/phone merging against walk-in patient records.
+- **2-Step Walk-In Intake Reuse:** Receptionists and managers register walk-in patients inline during walk-in appointment booking (`QuickWalkInPatientPanel`) reusing `check_patient_duplicates`, `PAT-XXXXXX` counters, and `create_patient`.
+- **Atomic First-Visit Online Patient Creation:** Online bookings on `/book/[clinicSlug]` create new patient records and explicit links inside the appointment booking transaction and roll back completely (`patient_code` counter, patient row, and link) on any slot or fee rejection. See [`docs/ONLINE-BOOKING.md`](./docs/ONLINE-BOOKING.md).
