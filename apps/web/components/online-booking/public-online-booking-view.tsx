@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CalendarOutlined,
@@ -735,10 +736,18 @@ export function PublicOnlineBookingView({
                 ) : null}
               </div>
             </div>
-            <div className="text-left text-xs text-slate-500 sm:text-right">
+            <div className="space-y-1 text-left text-xs text-slate-500 sm:text-right">
               <div>Clinic Timezone: {clinicProfile.timezone}</div>
               <div>
                 Booking window: up to {clinicProfile.onlineBookingMaxDays} days ahead
+              </div>
+              <div className="pt-1">
+                <Link
+                  href="/my-appointments"
+                  className="font-medium text-teal-700 hover:underline"
+                >
+                  Manage My Online Appointments →
+                </Link>
               </div>
             </div>
           </div>

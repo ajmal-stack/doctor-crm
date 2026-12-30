@@ -37,6 +37,7 @@ import {
   formatClinicDateLabel,
   formatClinicTimeRange,
   formatCurrencyAmount,
+  getAppointmentChangeReasonLabel,
   MAX_APPOINTMENT_DIRECTORY_RANGE_DAYS,
 } from "@/lib/appointments/validation";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
@@ -445,10 +446,17 @@ export function AppointmentsDirectoryView({
         key: "status",
         render: (_, record) => (
           <div className="space-y-1">
-            <StatusBadge
-              label={getAppointmentStatusLabel(record.status)}
-              tone={getAppointmentStatusTone(record.status)}
-            />
+            <div className="flex flex-wrap items-center gap-1">
+              <StatusBadge
+                label={getAppointmentStatusLabel(record.status)}
+                tone={getAppointmentStatusTone(record.status)}
+              />
+              {record.rescheduleCount > 0 ? (
+                <Tag color="purple" className="m-0 text-[11px]">
+                  Rescheduled {record.rescheduleCount}x
+                </Tag>
+              ) : null}
+            </div>
             <div>
               <Tag
                 color={
@@ -463,6 +471,11 @@ export function AppointmentsDirectoryView({
                 {getAppointmentBookingSourceLabel(record.bookingSource)}
               </Tag>
             </div>
+            {record.status === "cancelled" && record.cancellationReasonCode ? (
+              <div className="text-[11px] text-rose-700">
+                {getAppointmentChangeReasonLabel(record.cancellationReasonCode)}
+              </div>
+            ) : null}
           </div>
         ),
       },
@@ -520,7 +533,7 @@ export function AppointmentsDirectoryView({
       ) : null}
 
       {summary ? (
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             label={
               summary.scope === "own"
@@ -538,6 +551,13 @@ export function AppointmentsDirectoryView({
             hint="Awaiting consultation"
             icon={<CalendarOutlined />}
             tone="navy"
+          />
+          <StatCard
+            label="Cancelled Today"
+            value={summary.todayCancelled}
+            hint="Cancelled on clinic date"
+            icon={<WarningOutlined />}
+            tone="slate"
           />
           <StatCard
             label="Scheduled Next 7 Days"
@@ -658,6 +678,7 @@ export function AppointmentsDirectoryView({
                 options={[
                   { value: "all", label: "All statuses" },
                   { value: "scheduled", label: "Scheduled" },
+                  { value: "cancelled", label: "Cancelled" },
                 ]}
               />
             </div>
@@ -801,6 +822,11 @@ export function AppointmentsDirectoryView({
                             label={getAppointmentStatusLabel(record.status)}
                             tone={getAppointmentStatusTone(record.status)}
                           />
+                          {record.rescheduleCount > 0 ? (
+                            <Tag color="purple" className="m-0 text-[11px]">
+                              Rescheduled {record.rescheduleCount}x
+                            </Tag>
+                          ) : null}
                           <Tag
                             color={
                               record.bookingSource === "online"
@@ -816,6 +842,14 @@ export function AppointmentsDirectoryView({
                             )}
                           </Tag>
                         </div>
+                        {record.status === "cancelled" &&
+                        record.cancellationReasonCode ? (
+                          <div className="mt-1 text-xs text-rose-700">
+                            {getAppointmentChangeReasonLabel(
+                              record.cancellationReasonCode
+                            )}
+                          </div>
+                        ) : null}
                         <div className="mt-1 text-sm font-semibold text-slate-900">
                           {formatClinicDateLabel(
                             record.appointmentDate,

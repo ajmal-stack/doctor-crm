@@ -118,5 +118,13 @@ All 7 pre-production blockers tracked in [`docs/SECURITY.md`](./SECURITY.md) plu
 
 In **Phase 3.5** ([`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md)), the shared booking engine (`private.execute_appointment_booking`) extended `public.appointments` without creating a separate online appointments table:
 - **Booking Source & Actor Tracking:** `booking_source` supports `'staff'`, `'walk_in'` (receptionist/manager/owner inline 2-step quick intake + Next Open Slot on `/dashboard/appointments/new`), and `'online'` (self-service OTP confirmation via `create_online_appointment`). `appointments_source_actor_check` enforces `booking_actor_type = 'clinic_staff'` (`online_patient_link_id IS NULL`) for staff/walk-in and `'patient_account'` (`online_patient_link_id IS NOT NULL`) for online bookings.
+
+---
+
+## 9. Phase 3.6 Cancellation, Rescheduling & Event Ledger Extensions
+
+In **Phase 3.6** ([`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md)), `public.appointments` transitioned from the locked booking-only Phase 3.4 constraints to atomic in-place rescheduling and cancellation paired with append-only lifecycle snapshots in `public.appointment_events` and mutation replay tracking in `private.appointment_mutation_idempotency`:
+- **Lifecycle Controls:** Active `owner`, `manager`, and `receptionist` roles gain `appointments.cancel`, `appointments.reschedule`, and `appointments.history.view` (`get_clinic_appointments_v2`, `get_clinic_appointment_details_v2`, `get_clinic_appointment_lifecycle_summary`, `get_appointment_history`, `get_reschedule_available_slots`, `cancel_appointment`, `reschedule_appointment`). Active `doctor` practitioners retain strictly read-only own-appointment visibility including lifecycle history (`appointments.history.view`).
+- **Pre-Start, Counters & Slot Release:** Scheduled appointments strictly in the future (`start_at > clock_timestamp()`) can be cancelled or rescheduled; cancelled bookings and prior rescheduled slots become immediately available under the GiST exclusion indexes; staff reschedules increment `reschedule_count` without consuming the patient's `patient_reschedule_count` self-service quota.
 - **Directory Filtering & Creator Masking:** `/dashboard/appointments` adds the `Booking Source` filter (`p_booking_source`), while `/dashboard/appointments/[appointmentId]` masks online self-service creator metadata as `"Online Self-Service"`.
 - **Canonical Hash v2:** Preserves `request_hash_version = 1` on pre-Phase-3.5 records (`APT-000001..000007`) while using `compute_appointment_request_hash_v2` (`request_hash_version = 2`) for Phase 3.5 staff, walk-in, and first-time online payloads.

@@ -68,14 +68,21 @@ import {
   upsertUnsavedGuard,
 } from "@/lib/navigation/unsaved-guard";
 import {
+  ALL_APPOINTMENT_CHANGE_REASON_CODES,
+  evaluatePatientSelfServiceEligibility,
   formatClinicDateLabel,
   formatClinicTimeRange,
   formatCurrencyAmount,
+  getAppointmentChangeReasonLabel,
   isValidAppointmentBookingSource,
   isValidStaffBookingSource,
+  resolveAppointmentMutationIdempotencyKey,
   resolveBookingIdempotencyKey,
   validateAppointmentDirectoryFilterInput,
+  validateCancelAppointmentInput,
   validateCreateAppointmentInput,
+  validateRescheduleAppointmentInput,
+  validateUpdateClinicAppointmentPoliciesInput,
 } from "@/lib/appointments/validation";
 import {
   buildNewPatientSignature,
@@ -93,6 +100,7 @@ import {
   hasPlatformPermission,
   isInvitableClinicRole,
   isPractitionerEligibleRole,
+  PLATFORM_PERMISSIONS,
 } from "@/lib/rbac/permissions";
 import {
   isRateLimitedError,
@@ -1405,5 +1413,329 @@ describe("Phase 3.5 online and walk-in booking validation", () => {
       generateKey: gen,
     });
     assert.notEqual(kChangedPhone, k1);
+  });
+});
+
+describe("Phase 3.6 appointment lifecycle validation & RBAC parity", () => {
+  const clinicId = "11111111-1111-4111-8111-111111111111";
+  const appointmentId = "22222222-2222-4222-8222-222222222222";
+  const idemId = "33333333-3333-4333-8333-333333333333";
+
+  it("enforces owner/manager/receptionist cancel/reschedule vs doctor read-only history", () => {
+    for (const role of ["owner", "manager", "receptionist"] as const) {
+      assert.equal(hasClinicPermission(role, "appointments.cancel"), true);
+      assert.equal(hasClinicPermission(role, "appointments.reschedule"), true);
+      assert.equal(
+        hasClinicPermission(role, "appointments.history.view"),
+        true
+      );
+    }
+    assert.equal(hasClinicPermission("doctor", "appointments.cancel"), false);
+    assert.equal(
+      hasClinicPermission("doctor", "appointments.reschedule"),
+      false
+    );
+    assert.equal(
+      hasClinicPermission("doctor", "appointments.history.view"),
+      true
+    );
+    assert.equal(
+      (PLATFORM_PERMISSIONS as readonly string[]).includes(
+        "appointments.cancel"
+      ),
+      false
+    );
+    assert.equal(
+      (PLATFORM_PERMISSIONS as readonly string[]).includes(
+        "appointments.reschedule"
+      ),
+      false
+    );
+    assert.equal(hasPlatformPermission(true, "platform.clinics.view"), true);
+  });
+
+  it("rotates mutation idempotency keys whenever payload fields change", () => {
+    const base = {
+      operationType: "reschedule" as const,
+      clinicId,
+      appointmentId,
+      expectedVersion: 1,
+      reasonCode: "patient_request" as const,
+      newStartAt: "2027-02-01T05:00:00.000Z",
+      expectedScheduleVersion: 2,
+      expectedConsultationFee: 500,
+      expectedDurationMinutes: 15,
+    };
+
+    const first = resolveAppointmentMutationIdempotencyKey({
+      currentKey: null,
+      previousSignature: null,
+      next: base,
+    });
+    const retry = resolveAppointmentMutationIdempotencyKey({
+      currentKey: first.key,
+      previousSignature: first.signature,
+      next: base,
+    });
+    assert.equal(retry.key, first.key);
+
+    const changedFee = resolveAppointmentMutationIdempotencyKey({
+      currentKey: first.key,
+      previousSignature: first.signature,
+      next: { ...base, expectedConsultationFee: 600 },
+    });
+    assert.notEqual(changedFee.key, first.key);
+
+    const changedReason = resolveAppointmentMutationIdempotencyKey({
+      currentKey: first.key,
+      previousSignature: first.signature,
+      next: { ...base, reasonCode: "patient_schedule_conflict" },
+    });
+    assert.notEqual(changedReason.key, first.key);
+  });
+
+  it("validates staff vs patient-self-service cancellation and reschedule inputs", () => {
+    assert.equal(
+      validateCancelAppointmentInput(
+        {
+          clinicId,
+          appointmentId,
+          reasonCode: "doctor_unavailable",
+          expectedVersion: 1,
+          idempotencyKey: idemId,
+        },
+        { patientSelfServiceOnly: true }
+      ).ok,
+      false
+    );
+
+    assert.equal(
+      validateCancelAppointmentInput({
+        clinicId,
+        appointmentId,
+        reasonCode: "doctor_unavailable",
+        expectedVersion: 1,
+        idempotencyKey: idemId,
+      }).ok,
+      true
+    );
+
+    assert.equal(
+      validateRescheduleAppointmentInput({
+        clinicId,
+        appointmentId,
+        newStartAt: "2027-02-01T05:00:00Z",
+        expectedScheduleVersion: 1,
+        expectedConsultationFee: 500,
+        expectedDurationMinutes: 25,
+        reasonCode: "patient_request",
+        expectedVersion: 1,
+        idempotencyKey: idemId,
+      }).ok,
+      false
+    );
+
+    assert.equal(
+      validateRescheduleAppointmentInput(
+        {
+          clinicId,
+          appointmentId,
+          newStartAt: "2027-02-01T05:00:00Z",
+          expectedScheduleVersion: 1,
+          expectedConsultationFee: 500,
+          expectedDurationMinutes: 15,
+          reasonCode: "patient_schedule_conflict",
+          expectedVersion: 1,
+          idempotencyKey: idemId,
+        },
+        { patientSelfServiceOnly: true }
+      ).ok,
+      true
+    );
+
+    for (const code of ALL_APPOINTMENT_CHANGE_REASON_CODES) {
+      assert.ok(getAppointmentChangeReasonLabel(code).length > 3);
+    }
+  });
+
+  it("validates clinic self-service policy bounds", () => {
+    assert.equal(
+      validateUpdateClinicAppointmentPoliciesInput({
+        clinicId,
+        allowPatientSelfCancellation: true,
+        allowPatientSelfRescheduling: true,
+        patientCancellationCutoffMinutes: 120,
+        patientRescheduleCutoffMinutes: 0,
+        maxPatientReschedulesPerAppointment: 2,
+        expectedPolicyVersion: 1,
+      }).ok,
+      true
+    );
+
+    assert.equal(
+      validateUpdateClinicAppointmentPoliciesInput({
+        clinicId,
+        allowPatientSelfCancellation: true,
+        allowPatientSelfRescheduling: true,
+        patientCancellationCutoffMinutes: 45,
+        patientRescheduleCutoffMinutes: 120,
+        maxPatientReschedulesPerAppointment: 2,
+        expectedPolicyVersion: 1,
+      }).ok,
+      false
+    );
+
+    assert.equal(
+      validateUpdateClinicAppointmentPoliciesInput({
+        clinicId,
+        allowPatientSelfCancellation: true,
+        allowPatientSelfRescheduling: true,
+        patientCancellationCutoffMinutes: 120,
+        patientRescheduleCutoffMinutes: 120,
+        maxPatientReschedulesPerAppointment: 6,
+        expectedPolicyVersion: 1,
+      }).ok,
+      false
+    );
+  });
+
+  it("evaluates pre-start cutoffs, separated counters, and status eligibility accurately", () => {
+    const startAt = "2027-02-10T10:00:00.000Z";
+    const startMs = Date.parse(startAt);
+
+    // At exact start with 0-min cutoff -> strictly blocked (start_at > now)
+    const atStart = evaluatePatientSelfServiceEligibility({
+      status: "scheduled",
+      startAtIso: startAt,
+      nowMs: startMs,
+      allowPatientSelfCancellation: true,
+      allowPatientSelfRescheduling: true,
+      patientCancellationCutoffMinutes: 0,
+      patientRescheduleCutoffMinutes: 0,
+      maxPatientReschedulesPerAppointment: 2,
+      patientRescheduleCount: 0,
+      rescheduleCount: 0,
+      clinicOnlineBookingEnabled: true,
+      doctorOnlineBookingEnabled: true,
+      doctorStatus: "active",
+      doctorMemberStatus: "active",
+      patientStatus: "active",
+    });
+    assert.equal(atStart.canCancel, false);
+    assert.equal(atStart.canReschedule, false);
+
+    // 5 staff reschedules, 0 patient reschedules -> patient retains 2/2 reschedules
+    const staffOnlyRescheduled = evaluatePatientSelfServiceEligibility({
+      status: "scheduled",
+      startAtIso: startAt,
+      nowMs: startMs - 4 * 60 * 60_000,
+      allowPatientSelfCancellation: true,
+      allowPatientSelfRescheduling: true,
+      patientCancellationCutoffMinutes: 120,
+      patientRescheduleCutoffMinutes: 120,
+      maxPatientReschedulesPerAppointment: 2,
+      patientRescheduleCount: 0,
+      rescheduleCount: 5,
+      clinicOnlineBookingEnabled: true,
+      doctorOnlineBookingEnabled: true,
+      doctorStatus: "active",
+      doctorMemberStatus: "active",
+      patientStatus: "active",
+    });
+    assert.equal(staffOnlyRescheduled.canReschedule, true);
+    assert.equal(staffOnlyRescheduled.reschedulesRemaining, 2);
+
+    // Max patient reschedules hit -> cancel still allowed, reschedule blocked
+    const limitReached = evaluatePatientSelfServiceEligibility({
+      status: "scheduled",
+      startAtIso: startAt,
+      nowMs: startMs - 4 * 60 * 60_000,
+      allowPatientSelfCancellation: true,
+      allowPatientSelfRescheduling: true,
+      patientCancellationCutoffMinutes: 120,
+      patientRescheduleCutoffMinutes: 120,
+      maxPatientReschedulesPerAppointment: 2,
+      patientRescheduleCount: 2,
+      rescheduleCount: 2,
+      clinicOnlineBookingEnabled: true,
+      doctorOnlineBookingEnabled: true,
+      doctorStatus: "active",
+      doctorMemberStatus: "active",
+      patientStatus: "active",
+    });
+    assert.equal(limitReached.canCancel, true);
+    assert.equal(limitReached.canReschedule, false);
+
+    // Archived patient & paused online booking -> cancel still allowed, reschedule blocked
+    const archivedPatient = evaluatePatientSelfServiceEligibility({
+      status: "scheduled",
+      startAtIso: startAt,
+      nowMs: startMs - 4 * 60 * 60_000,
+      allowPatientSelfCancellation: true,
+      allowPatientSelfRescheduling: true,
+      patientCancellationCutoffMinutes: 120,
+      patientRescheduleCutoffMinutes: 120,
+      maxPatientReschedulesPerAppointment: 2,
+      patientRescheduleCount: 0,
+      rescheduleCount: 0,
+      clinicOnlineBookingEnabled: false,
+      doctorOnlineBookingEnabled: false,
+      doctorStatus: "inactive",
+      doctorMemberStatus: "active",
+      patientStatus: "archived",
+    });
+    assert.equal(archivedPatient.canCancel, true);
+    assert.equal(archivedPatient.canReschedule, false);
+
+    // Identical signature preserves idempotency key across ambiguous transport errors;
+    // changing slot, reason, fee, or version rotates to a fresh key
+    const first = resolveAppointmentMutationIdempotencyKey({
+      currentKey: null,
+      previousSignature: null,
+      next: {
+        operationType: "reschedule",
+        clinicId,
+        appointmentId,
+        expectedVersion: 1,
+        reasonCode: "patient_request",
+        newStartAt: "2027-02-10T10:30:00.000Z",
+        expectedScheduleVersion: 3,
+        expectedConsultationFee: 500,
+        expectedDurationMinutes: 15,
+      },
+    });
+    const unchangedRetry = resolveAppointmentMutationIdempotencyKey({
+      currentKey: first.key,
+      previousSignature: first.signature,
+      next: {
+        operationType: "reschedule",
+        clinicId,
+        appointmentId,
+        expectedVersion: 1,
+        reasonCode: "patient_request",
+        newStartAt: "2027-02-10T10:30:00.000Z",
+        expectedScheduleVersion: 3,
+        expectedConsultationFee: 500,
+        expectedDurationMinutes: 15,
+      },
+    });
+    assert.equal(unchangedRetry.key, first.key);
+
+    const changedSlotAfterAmbiguousDrop = resolveAppointmentMutationIdempotencyKey({
+      currentKey: first.key,
+      previousSignature: first.signature,
+      next: {
+        operationType: "reschedule",
+        clinicId,
+        appointmentId,
+        expectedVersion: 1,
+        reasonCode: "patient_request",
+        newStartAt: "2027-02-10T11:00:00.000Z",
+        expectedScheduleVersion: 3,
+        expectedConsultationFee: 500,
+        expectedDurationMinutes: 15,
+      },
+    });
+    assert.notEqual(changedSlotAfterAmbiguousDrop.key, first.key);
   });
 });

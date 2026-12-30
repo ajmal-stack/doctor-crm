@@ -1,13 +1,17 @@
 import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { OnlineConfirmationActions } from "@/components/online-booking/online-confirmation-actions";
 import {
   formatClinicDateLabel,
   formatClinicTimeRange,
   formatCurrencyAmount,
 } from "@/lib/appointments/validation";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
-import { loadMyOnlineAppointmentDetailsBySlug } from "@/lib/online-booking/data";
+import {
+  loadMyOnlineAppointmentDetailsBySlug,
+  loadMyOnlineAppointmentEvents,
+} from "@/lib/online-booking/data";
 import {
   getAppointmentBookingSourceLabel,
   getAppointmentStatusLabel,
@@ -97,6 +101,17 @@ export default async function OnlineBookingConfirmationPage({
   }
 
   const appt = detailRes.data;
+  const eventsRes = await loadMyOnlineAppointmentEvents(
+    supabase,
+    appt.clinicId,
+    appt.id
+  );
+  const clinicToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: appt.timezone || "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
   const locationText = [appt.clinicCity, appt.clinicState]
     .filter(Boolean)
     .join(", ");
@@ -107,12 +122,27 @@ export default async function OnlineBookingConfirmationPage({
         <section className="rounded-xl border border-teal-200 bg-white p-6 shadow-xs sm:p-8">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
             <div>
-              <div className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-                {getAppointmentStatusLabel(appt.status)} ·{" "}
-                {getAppointmentBookingSourceLabel(appt.bookingSource)}
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${
+                    appt.status === "cancelled"
+                      ? "bg-rose-50 text-rose-800"
+                      : "bg-emerald-50 text-emerald-800"
+                  }`}
+                >
+                  {getAppointmentStatusLabel(appt.status)} ·{" "}
+                  {getAppointmentBookingSourceLabel(appt.bookingSource)}
+                </div>
+                {appt.rescheduleCount > 0 ? (
+                  <span className="inline-flex items-center rounded-full bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-800">
+                    Rescheduled {appt.rescheduleCount}x
+                  </span>
+                ) : null}
               </div>
               <h1 className="mt-2 text-xl font-bold text-slate-900 sm:text-2xl">
-                Appointment Confirmed
+                {appt.status === "cancelled"
+                  ? "Appointment Cancelled"
+                  : "Appointment Confirmed"}
               </h1>
               <p className="m-0 mt-1 text-sm text-slate-600">
                 Your consultation with{" "}
@@ -205,17 +235,34 @@ export default async function OnlineBookingConfirmationPage({
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
-            <Link
-              href={`/book/${encodeURIComponent(appt.clinicSlug)}`}
-              className="inline-flex h-10 items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800"
-            >
-              Book Another Appointment
-            </Link>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/my-appointments"
+                className="inline-flex h-10 items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800"
+              >
+                Manage All My Appointments
+              </Link>
+              <Link
+                href={`/book/${encodeURIComponent(appt.clinicSlug)}`}
+                className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Book Another Appointment
+              </Link>
+            </div>
             <span className="text-xs text-slate-500">
               Keep your booking reference code for check-in at reception.
             </span>
           </div>
         </section>
+
+        <OnlineConfirmationActions
+          key={`${appt.id}:${appt.version}:${user.email ?? ""}`}
+          appointment={appt}
+          verifiedEmail={user.email ?? ""}
+          clinicToday={clinicToday}
+          initialEvents={eventsRes.ok ? eventsRes.data : []}
+          eventsError={eventsRes.ok ? null : eventsRes.message}
+        />
       </div>
     </main>
   );

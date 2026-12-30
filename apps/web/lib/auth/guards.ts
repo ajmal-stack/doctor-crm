@@ -195,7 +195,7 @@ export async function getClinicAccessState(
   const { data, error } = await supabase
     .from("clinic_members")
     .select(
-      "id, clinic_id, role, status, clinics(id, name, slug, status, phone, email, address, city, state, pincode, created_by, onboarding_idempotency_key, clinic_settings(clinic_id, timezone, currency, appointment_duration, online_booking_enabled, online_booking_min_lead_minutes, online_booking_max_days, online_booking_max_active_per_user, online_booking_verification_mode, public_booking_display_address, public_booking_contact_phone))"
+      "id, clinic_id, role, status, clinics(id, name, slug, status, phone, email, address, city, state, pincode, created_by, onboarding_idempotency_key, clinic_settings(clinic_id, timezone, currency, appointment_duration, online_booking_enabled, online_booking_min_lead_minutes, online_booking_max_days, online_booking_max_active_per_user, online_booking_verification_mode, public_booking_display_address, public_booking_contact_phone, allow_patient_self_cancellation, allow_patient_self_rescheduling, patient_cancellation_cutoff_minutes, patient_reschedule_cutoff_minutes, max_patient_reschedules_per_appointment, policy_version))"
     )
     .eq("user_id", userId);
 

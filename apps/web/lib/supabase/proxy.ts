@@ -7,6 +7,7 @@ const PROTECTED_PREFIXES = ["/dashboard", "/onboarding", "/post-auth"];
 const NO_STORE_PREFIXES = [
   "/auth",
   "/book",
+  "/my-appointments",
   "/invite",
   "/dashboard",
   "/onboarding",

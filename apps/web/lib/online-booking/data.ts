@@ -4,13 +4,25 @@ import { isValidUuid } from "@/lib/rbac/invitations";
 import type {
   AppointmentBookingSource,
   AppointmentStatus,
+  ClinicDoctorStatus,
+  ClinicMemberStatus,
   OnlineVerificationMode,
   PatientAccountLinkRelation,
   PatientGender,
+  PatientStatus,
 } from "@/lib/rbac/permissions";
+import type {
+  AppointmentChangeReasonCode,
+  AppointmentEventType,
+} from "@/lib/appointments/validation";
+import {
+  diffCalendarDaysInclusive,
+  isValidIsoDate,
+} from "@/lib/schedules/validation";
 import { isRateLimitedError, parseRpcEnvelope } from "@/lib/supabase/rpc-envelope";
 import {
   isValidPublicClinicSlug,
+  MAX_PUBLIC_SLOTS_WINDOW_DAYS,
   validatePublicSlotsWindow,
 } from "./validation";
 
@@ -282,13 +294,89 @@ export interface OnlineAppointmentConfirmationDetail {
   timezone: string;
   status: AppointmentStatus;
   bookingSource: AppointmentBookingSource;
+  scheduleVersion: number;
+  version: number;
+  rescheduleCount: number;
+  patientRescheduleCount: number;
+  lastRescheduledAt: string | null;
+  lastRescheduleReasonCode: AppointmentChangeReasonCode | null;
+  cancelledAt: string | null;
+  cancellationReasonCode: AppointmentChangeReasonCode | null;
   patientCode: string;
   patientFullName: string;
+  patientStatus: PatientStatus;
   relationshipLabel: PatientAccountLinkRelation;
+  clinicDoctorId: string;
   doctorProfessionalName: string;
   doctorSpecialization: string;
   doctorQualifications: string;
+  doctorStatus: ClinicDoctorStatus;
+  doctorMemberStatus: ClinicMemberStatus;
+  doctorOnlineBookingEnabled: boolean;
+  clinicOnlineBookingEnabled: boolean;
+  allowPatientSelfCancellation: boolean;
+  allowPatientSelfRescheduling: boolean;
+  patientCancellationCutoffMinutes: number;
+  patientRescheduleCutoffMinutes: number;
+  maxPatientReschedulesPerAppointment: number;
   createdAt: string;
+}
+
+export type OnlinePortalAppointmentItem = OnlineAppointmentConfirmationDetail;
+
+export interface OnlinePortalCursor {
+  startAt: string;
+  id: string;
+}
+
+export interface OnlinePortalAppointmentsPage {
+  rows: OnlinePortalAppointmentItem[];
+  hasMore: boolean;
+  nextCursor: OnlinePortalCursor | null;
+}
+
+export interface OnlineAppointmentEventItem {
+  eventId: string;
+  clinicId: string;
+  appointmentId: string;
+  eventType: AppointmentEventType;
+  appointmentVersion: number;
+  previousStatus: AppointmentStatus | null;
+  newStatus: AppointmentStatus;
+  previousAppointmentDate: string | null;
+  previousStartAt: string | null;
+  previousEndAt: string | null;
+  previousDurationMinutes: number | null;
+  previousConsultationFee: number | null;
+  previousRescheduleCount: number | null;
+  previousPatientRescheduleCount: number | null;
+  newAppointmentDate: string;
+  newStartAt: string;
+  newEndAt: string;
+  newDurationMinutes: number;
+  newConsultationFee: number;
+  newRescheduleCount: number;
+  newPatientRescheduleCount: number;
+  currency: string;
+  timezone: string;
+  reasonCode: AppointmentChangeReasonCode | null;
+  actorType: "clinic_staff" | "patient_account";
+  actorDisplayName: string;
+  createdAt: string;
+}
+
+export interface OnlineRescheduleSlotItem {
+  slotDate: string;
+  slotStartAt: string;
+  slotEndAt: string;
+  startLocalTime: string;
+  endLocalTime: string;
+  durationMinutes: number;
+  scheduleSource: string;
+  scheduleVersion: number;
+  clinicTimezone: string;
+  consultationFee: number;
+  currency: string;
 }
 
 export async function loadMyOnlineBookingPatients(
@@ -405,7 +493,7 @@ export async function loadMyOnlineAppointmentDetails(
   }
 
   const { data, error } = await supabase.rpc(
-    "get_my_online_appointment_details",
+    "get_my_online_appointment_lifecycle_details",
     {
       p_clinic_id: clinicId,
       p_appointment_id: appointmentId,
@@ -461,12 +549,32 @@ export async function loadMyOnlineAppointmentDetails(
       timezone: row.timezone,
       status: row.status,
       bookingSource: row.booking_source,
+      scheduleVersion: row.schedule_version,
+      version: row.version,
+      rescheduleCount: row.reschedule_count,
+      patientRescheduleCount: row.patient_reschedule_count,
+      lastRescheduledAt: row.last_rescheduled_at,
+      lastRescheduleReasonCode: row.last_reschedule_reason_code,
+      cancelledAt: row.cancelled_at,
+      cancellationReasonCode: row.cancellation_reason_code,
       patientCode: row.patient_code,
       patientFullName: row.patient_full_name,
+      patientStatus: row.patient_status,
       relationshipLabel: row.relationship_label,
+      clinicDoctorId: row.clinic_doctor_id,
       doctorProfessionalName: row.doctor_professional_name,
       doctorSpecialization: row.doctor_specialization,
       doctorQualifications: row.doctor_qualifications,
+      doctorStatus: row.doctor_status,
+      doctorMemberStatus: row.doctor_member_status,
+      doctorOnlineBookingEnabled: row.doctor_online_booking_enabled,
+      clinicOnlineBookingEnabled: row.clinic_online_booking_enabled,
+      allowPatientSelfCancellation: row.allow_patient_self_cancellation,
+      allowPatientSelfRescheduling: row.allow_patient_self_rescheduling,
+      patientCancellationCutoffMinutes: row.patient_cancellation_cutoff_minutes,
+      patientRescheduleCutoffMinutes: row.patient_reschedule_cutoff_minutes,
+      maxPatientReschedulesPerAppointment:
+        row.max_patient_reschedules_per_appointment,
       createdAt: row.created_at,
     },
   };
@@ -504,7 +612,7 @@ export async function loadMyOnlineAppointmentDetailsBySlug(
   }
 
   const { data, error } = await supabase.rpc(
-    "get_my_online_appointment_details_by_slug",
+    "get_my_online_appointment_lifecycle_details_by_slug",
     {
       p_clinic_slug: clinicSlug.trim().toLowerCase(),
       p_appointment_id: appointmentId,
@@ -560,13 +668,355 @@ export async function loadMyOnlineAppointmentDetailsBySlug(
       timezone: row.timezone,
       status: row.status,
       bookingSource: row.booking_source,
+      scheduleVersion: row.schedule_version,
+      version: row.version,
+      rescheduleCount: row.reschedule_count,
+      patientRescheduleCount: row.patient_reschedule_count,
+      lastRescheduledAt: row.last_rescheduled_at,
+      lastRescheduleReasonCode: row.last_reschedule_reason_code,
+      cancelledAt: row.cancelled_at,
+      cancellationReasonCode: row.cancellation_reason_code,
       patientCode: row.patient_code,
       patientFullName: row.patient_full_name,
+      patientStatus: row.patient_status,
       relationshipLabel: row.relationship_label,
+      clinicDoctorId: row.clinic_doctor_id,
       doctorProfessionalName: row.doctor_professional_name,
       doctorSpecialization: row.doctor_specialization,
       doctorQualifications: row.doctor_qualifications,
+      doctorStatus: row.doctor_status,
+      doctorMemberStatus: row.doctor_member_status,
+      doctorOnlineBookingEnabled: row.doctor_online_booking_enabled,
+      clinicOnlineBookingEnabled: row.clinic_online_booking_enabled,
+      allowPatientSelfCancellation: row.allow_patient_self_cancellation,
+      allowPatientSelfRescheduling: row.allow_patient_self_rescheduling,
+      patientCancellationCutoffMinutes: row.patient_cancellation_cutoff_minutes,
+      patientRescheduleCutoffMinutes: row.patient_reschedule_cutoff_minutes,
+      maxPatientReschedulesPerAppointment:
+        row.max_patient_reschedules_per_appointment,
       createdAt: row.created_at,
     },
   };
+}
+
+function mapOnlineAppointmentLifecycleRow(
+  row: Database["public"]["Functions"]["get_my_online_appointments"]["Returns"][number]
+): OnlinePortalAppointmentItem {
+  return {
+    id: row.id,
+    clinicId: row.clinic_id,
+    clinicName: row.clinic_name,
+    clinicSlug: row.clinic_slug,
+    clinicCity: row.clinic_city,
+    clinicState: row.clinic_state,
+    publicBookingDisplayAddress: row.public_booking_display_address,
+    publicBookingContactPhone: row.public_booking_contact_phone,
+    appointmentCode: row.appointment_code,
+    appointmentDate: row.appointment_date,
+    startAt: row.start_at,
+    endAt: row.end_at,
+    appointmentDurationMinutes: Number(row.appointment_duration_minutes),
+    consultationFee: Number(row.consultation_fee),
+    currency: row.currency,
+    timezone: row.timezone,
+    scheduleVersion: row.schedule_version,
+    status: row.status,
+    bookingSource: row.booking_source,
+    version: row.version,
+    rescheduleCount: row.reschedule_count,
+    patientRescheduleCount: row.patient_reschedule_count,
+    lastRescheduledAt: row.last_rescheduled_at,
+    lastRescheduleReasonCode: row.last_reschedule_reason_code,
+    cancelledAt: row.cancelled_at,
+    cancellationReasonCode: row.cancellation_reason_code,
+    patientCode: row.patient_code,
+    patientFullName: row.patient_full_name,
+    patientStatus: row.patient_status,
+    relationshipLabel: row.relationship_label,
+    clinicDoctorId: row.clinic_doctor_id,
+    doctorProfessionalName: row.doctor_professional_name,
+    doctorSpecialization: row.doctor_specialization,
+    doctorQualifications: row.doctor_qualifications,
+    doctorStatus: row.doctor_status,
+    doctorMemberStatus: row.doctor_member_status,
+    doctorOnlineBookingEnabled: row.doctor_online_booking_enabled,
+    clinicOnlineBookingEnabled: row.clinic_online_booking_enabled,
+    allowPatientSelfCancellation: row.allow_patient_self_cancellation,
+    allowPatientSelfRescheduling: row.allow_patient_self_rescheduling,
+    patientCancellationCutoffMinutes: row.patient_cancellation_cutoff_minutes,
+    patientRescheduleCutoffMinutes: row.patient_reschedule_cutoff_minutes,
+    maxPatientReschedulesPerAppointment:
+      row.max_patient_reschedules_per_appointment,
+    createdAt: row.created_at,
+  };
+}
+
+export async function loadMyOnlineAppointments(
+  supabase: SupabaseClient<Database>,
+  params?: {
+    filterMode?: "upcoming" | "past";
+    limit?: number;
+    cursor?: OnlinePortalCursor | null;
+  }
+): Promise<
+  | { ok: true; data: OnlinePortalAppointmentsPage }
+  | {
+      ok: false;
+      code: "UNAUTHENTICATED" | "RATE_LIMITED" | "FAILED";
+      message: string;
+      retryAfterSeconds?: number;
+    }
+> {
+  const filterMode = params?.filterMode === "past" ? "past" : "upcoming";
+  const limit = Math.min(Math.max(params?.limit ?? 25, 1), 50);
+
+  const { data, error } = await supabase.rpc("get_my_online_appointments", {
+    p_filter_mode: filterMode,
+    p_limit: limit,
+    p_cursor_start_at: params?.cursor?.startAt ?? undefined,
+    p_cursor_id: params?.cursor?.id ?? undefined,
+  });
+
+  if (error) {
+    const parsed = parseRpcEnvelope(null, error);
+    if (!parsed.ok && isRateLimitedError(parsed)) {
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        message:
+          parsed.message ??
+          "Too many appointment list requests. Please wait before trying again.",
+        retryAfterSeconds: parsed.retryAfterSeconds,
+      };
+    }
+    const errCode =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code ?? "")
+        : "";
+    if (errCode === "42501") {
+      return {
+        ok: false,
+        code: "UNAUTHENTICATED",
+        message: "Verify your email session to view your online appointments.",
+      };
+    }
+    return {
+      ok: false,
+      code: "FAILED",
+      message: "Unable to load your online appointments right now.",
+    };
+  }
+
+  const rawRows = Array.isArray(data) ? data : [];
+  const rows = rawRows.map(mapOnlineAppointmentLifecycleRow);
+  const hasMore = rawRows.some((item) => item.has_more === true);
+  const last = rows[rows.length - 1] ?? null;
+
+  return {
+    ok: true,
+    data: {
+      rows,
+      hasMore,
+      nextCursor: hasMore && last ? { startAt: last.startAt, id: last.id } : null,
+    },
+  };
+}
+
+export async function loadMyOnlineAppointmentEvents(
+  supabase: SupabaseClient<Database>,
+  clinicId: string,
+  appointmentId: string
+): Promise<
+  | { ok: true; data: OnlineAppointmentEventItem[] }
+  | {
+      ok: false;
+      code: "UNAUTHENTICATED" | "RATE_LIMITED" | "FAILED";
+      message: string;
+      retryAfterSeconds?: number;
+    }
+> {
+  if (!isValidUuid(clinicId) || !isValidUuid(appointmentId)) {
+    return { ok: true, data: [] };
+  }
+
+  const { data, error } = await supabase.rpc("get_my_online_appointment_events", {
+    p_clinic_id: clinicId,
+    p_appointment_id: appointmentId,
+  });
+
+  if (error) {
+    const parsed = parseRpcEnvelope(null, error);
+    if (!parsed.ok && isRateLimitedError(parsed)) {
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        message:
+          parsed.message ??
+          "Too many history requests. Please wait before trying again.",
+        retryAfterSeconds: parsed.retryAfterSeconds,
+      };
+    }
+    const errCode =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code ?? "")
+        : "";
+    if (errCode === "42501") {
+      return {
+        ok: false,
+        code: "UNAUTHENTICATED",
+        message: "Verify your email session to view appointment history.",
+      };
+    }
+    return {
+      ok: false,
+      code: "FAILED",
+      message: "Unable to load appointment history.",
+    };
+  }
+
+  const rows = (Array.isArray(data) ? data : []).map(
+    (
+      row: Database["public"]["Functions"]["get_my_online_appointment_events"]["Returns"][number]
+    ): OnlineAppointmentEventItem => ({
+      eventId: row.event_id,
+      clinicId: row.clinic_id,
+      appointmentId: row.appointment_id,
+      eventType: row.event_type,
+      appointmentVersion: row.appointment_version,
+      previousStatus: row.previous_status,
+      newStatus: row.new_status,
+      previousAppointmentDate: row.previous_appointment_date,
+      previousStartAt: row.previous_start_at,
+      previousEndAt: row.previous_end_at,
+      previousDurationMinutes: row.previous_duration_minutes,
+      previousConsultationFee:
+        row.previous_consultation_fee === null
+          ? null
+          : Number(row.previous_consultation_fee),
+      previousRescheduleCount: row.previous_reschedule_count,
+      previousPatientRescheduleCount: row.previous_patient_reschedule_count,
+      newAppointmentDate: row.new_appointment_date,
+      newStartAt: row.new_start_at,
+      newEndAt: row.new_end_at,
+      newDurationMinutes: row.new_duration_minutes,
+      newConsultationFee: Number(row.new_consultation_fee),
+      newRescheduleCount: row.new_reschedule_count,
+      newPatientRescheduleCount: row.new_patient_reschedule_count,
+      currency: row.currency,
+      timezone: row.timezone,
+      reasonCode: row.reason_code,
+      actorType:
+        row.actor_type === "patient_account" ? "patient_account" : "clinic_staff",
+      actorDisplayName: row.actor_display_name,
+      createdAt: row.created_at,
+    })
+  );
+
+  return { ok: true, data: rows };
+}
+
+export async function loadMyOnlineRescheduleSlots(
+  supabase: SupabaseClient<Database>,
+  params: {
+    clinicId: string;
+    appointmentId: string;
+    startDate: string;
+    endDate: string;
+  }
+): Promise<
+  | { ok: true; data: OnlineRescheduleSlotItem[] }
+  | {
+      ok: false;
+      code: "UNAUTHENTICATED" | "VALIDATION_ERROR" | "RATE_LIMITED" | "FAILED";
+      message: string;
+      retryAfterSeconds?: number;
+    }
+> {
+  if (!isValidUuid(params.clinicId) || !isValidUuid(params.appointmentId)) {
+    return {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: "Invalid clinic or appointment identifier.",
+    };
+  }
+
+  if (!isValidIsoDate(params.startDate) || !isValidIsoDate(params.endDate)) {
+    return {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: "Select valid calendar dates.",
+    };
+  }
+  const span = diffCalendarDaysInclusive(params.startDate, params.endDate);
+  if (
+    params.startDate > params.endDate ||
+    span < 1 ||
+    span > MAX_PUBLIC_SLOTS_WINDOW_DAYS
+  ) {
+    return {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: `Available slots can be loaded up to ${MAX_PUBLIC_SLOTS_WINDOW_DAYS} days at a time.`,
+    };
+  }
+
+  const { data, error } = await supabase.rpc(
+    "get_my_online_reschedule_slots",
+    {
+      p_clinic_id: params.clinicId,
+      p_appointment_id: params.appointmentId,
+      p_start_date: params.startDate,
+      p_end_date: params.endDate,
+    }
+  );
+
+  if (error) {
+    const parsed = parseRpcEnvelope(null, error);
+    if (!parsed.ok && isRateLimitedError(parsed)) {
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        message:
+          parsed.message ??
+          "Too many reschedule slot requests. Please wait before trying again.",
+        retryAfterSeconds: parsed.retryAfterSeconds,
+      };
+    }
+    const errCode =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code ?? "")
+        : "";
+    if (errCode === "42501") {
+      return {
+        ok: false,
+        code: "UNAUTHENTICATED",
+        message: "Verify your email session to view available slots.",
+      };
+    }
+    return {
+      ok: false,
+      code: "FAILED",
+      message: "Unable to load available reschedule slots.",
+    };
+  }
+
+  const rows = (Array.isArray(data) ? data : []).map(
+    (
+      row: Database["public"]["Functions"]["get_my_online_reschedule_slots"]["Returns"][number]
+    ): OnlineRescheduleSlotItem => ({
+      slotDate: row.slot_date,
+      slotStartAt: row.slot_start_at,
+      slotEndAt: row.slot_end_at,
+      startLocalTime: row.start_local_time,
+      endLocalTime: row.end_local_time,
+      durationMinutes: row.duration_minutes,
+      scheduleSource: row.schedule_source,
+      scheduleVersion: row.schedule_version,
+      clinicTimezone: row.clinic_timezone,
+      consultationFee: Number(row.consultation_fee),
+      currency: row.currency,
+    })
+  );
+
+  return { ok: true, data: rows };
 }

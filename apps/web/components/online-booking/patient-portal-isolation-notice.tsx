@@ -19,10 +19,16 @@ export function PatientPortalIsolationNotice({ email }: { email: string }) {
           To book an appointment, return to your clinic&apos;s public booking link. To register or manage a clinic as staff, sign out first and create or sign in with a clinic staff account.
         </p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Link
+            href="/my-appointments"
+            className="inline-flex h-10 items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800"
+          >
+            My Online Appointments
+          </Link>
           <form action={logoutAction}>
             <button
               type="submit"
-              className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800"
+              className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Sign Out
             </button>

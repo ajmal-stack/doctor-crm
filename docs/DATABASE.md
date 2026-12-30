@@ -21,7 +21,7 @@ Although initial onboarding targets single-doctor clinics, every tenant resource
    - Phase 3.1 (`20261224114007`) added self-service `public.doctor_profiles` and clinic-specific `public.clinic_doctors` joined by composite foreign keys to `(clinic_members.clinic_id, user_id, id)`, allowing practicing `owner` and `doctor` members to practice independently across clinics without duplicating membership rows.
 
 3. **Private Infrastructure Isolation (`private` Schema)**
-   - Internal security helpers, rate-limiting counters (`private.rate_limits`), per-clinic patient identifier counters (`private.clinic_patient_counters`), per-clinic appointment reference counters (`private.clinic_appointment_counters`), global online booking launch feature flags (`private.platform_feature_flags`), isolated QA clinic allowlist (`private.online_booking_qa_clinics`), and patient-only portal isolation accounts (`private.patient_only_accounts`) live inside the non-exposed `private` schema with RLS enabled and explicit deny protections for `anon` and `authenticated`.
+   - Internal security helpers, rate-limiting counters (`private.rate_limits`), per-clinic patient identifier counters (`private.clinic_patient_counters`), per-clinic appointment reference counters (`private.clinic_appointment_counters`), appointment mutation idempotency ledger (`private.appointment_mutation_idempotency`), global online booking launch feature flags (`private.platform_feature_flags`), isolated QA clinic allowlist (`private.online_booking_qa_clinics`), and patient-only portal isolation accounts (`private.patient_only_accounts`) live inside the non-exposed `private` schema with RLS enabled and explicit deny protections for `anon` and `authenticated`.
 
 3. **Atomic Clinic Provisioning**
    - Direct `INSERT` privileges on `public.clinics` are revoked from `authenticated` and `anon`. Clinics are provisioned exclusively through `public.create_clinic_with_owner(...)` (`SECURITY INVOKER`, `set search_path = ''`) delegating to `private.provision_clinic_with_owner(...)` (`SECURITY DEFINER` in the unexposed `private` schema, strict `auth.uid()` verification, restricted to `authenticated` and `service_role`).
@@ -63,6 +63,8 @@ erDiagram
   PATIENTS ||--o| PATIENT_ACCOUNT_LINKS : "1:0..1 (clinic_id, patient_id)"
   PROFILES ||--o{ PATIENT_ACCOUNT_LINKS : "1:N links (user_id / created_by)"
   PATIENT_ACCOUNT_LINKS |o--o{ APPOINTMENTS : "0..N online bookings (clinic_id, online_patient_link_id)"
+  APPOINTMENTS ||--|{ APPOINTMENT_EVENTS : "1:N append-only lifecycle (clinic_id, appointment_id)"
+  APPOINTMENT_EVENTS |o--o{ PRIVATE_APPT_MUTATION_IDEMPOTENCY : "4-col composite FK"
   CLINIC_DOCTORS ||--o{ APPOINTMENTS : "1:N (clinic_id, clinic_doctor_id, doctor_profile_id, doctor_user_id)"
   PROFILES ||--o{ APPOINTMENTS : "created (RESTRICT), updated (SET NULL)"
 
@@ -672,7 +674,7 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
   - `public.appointments`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated` (with defense-in-depth `appointments_select_authorized` RLS enabled); all access executes exclusively through `create_appointment`, `create_online_appointment`, `get_clinic_appointments`, `get_clinic_appointment_details`, `get_clinic_appointment_summary`, `get_my_online_appointment_details`, and `get_my_online_appointment_details_by_slug`.
   - `public.patient_account_links`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated` with RLS `patient_account_links_deny_all`; managed exclusively via `get_my_online_booking_patients` and `create_online_appointment`.
   - `private.clinic_patient_counters`, `private.clinic_appointment_counters`, `private.rate_limits`, `private.platform_feature_flags`, `private.online_booking_qa_clinics` & `private.patient_only_accounts`: Zero `PUBLIC`, `anon`, or `authenticated` grants; RLS enabled on all six private tables with explicit deny policies (`*_deny_all` / `rate_limits_deny_anon_authenticated`).
-- RLS is enabled on **all 20 application and infrastructure tables** (`14` `public` + `6` `private`).
+- RLS is enabled on **all 22 application and infrastructure tables** (`15` `public` + `7` `private`), including `public.appointment_events` (`service_role SELECT` + `prevent_appointment_event_mutation` immutability trigger, deferred pairing verification via `verify_appointment_event_paired()`) and `private.appointment_mutation_idempotency`. See [`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md).
 
 ### Security Functions (`private` Schema)
 Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where privileged lookups or trigger execution are required):
@@ -764,6 +766,21 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 54. `20261225204728_phase_3_5_4f_confirmation_by_slug_rpc.sql` — added `public.get_my_online_appointment_details_by_slug(p_clinic_slug, p_appointment_id)` preserving confirmation visibility even if clinic/doctor online toggles later turn off.
 55. `20261228174639_phase_3_5_5_grant_anon_usage_private_wrappers.sql` — granted `USAGE ON SCHEMA private` strictly to `anon` (preserving `0` `PUBLIC` grants and limiting `anon` `EXECUTE` in `private` exclusively to `get_public_clinic_booking_profile` and `get_public_doctor_available_slots`).
 56. `20261228183005_phase_3_5_6_account_classification_and_replay_hardening.sql` — auto-classified passwordless OTP signups into `private.patient_only_accounts` directly inside `private.handle_new_user()`, serialized `mark_patient_only_account()` and `provision_clinic_with_owner()` under `'clinic_create:' || user_id`, hardened `assert_recent_online_auth()` and `get_my_online_appointment_details()` to fail closed when `session_id` or accepted `amr` evidence is absent, enabled valid idempotent online booking replays when clinic/doctor toggles turn off while strictly blocking revoked-link replays across both `existing_link` and `new_patient` requests. See [`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md).
+57. `20261229125557_phase_3_6_1_lifecycle_schema_and_backfill.sql` — added lifecycle enums (`appointment_event_type`, `appointment_change_reason`), self-service policy columns & `policy_version` on `clinic_settings`, appointment reschedule/cancellation metadata, append-only `public.appointment_events`, `private.appointment_mutation_idempotency`, and initial `'created'` backfill.
+58. `20261229130655_phase_3_6_2a_guards_rate_limits_and_hash.sql` — refined `guard_appointment_invariants()`, added 12 Phase 3.6 rate-limit buckets, and created `compute_appointment_mutation_hash()`.
+59. `20261229131435_phase_3_6_2b_verify_event_fn.sql` — created `private.verify_appointment_event_paired()`.
+60. `20261229131626_phase_3_6_2c_booking_created_events.sql` — updated `execute_appointment_booking()` to pair new bookings with `'created'` lifecycle events and return separated counters.
+61. `20261229131744_phase_3_6_2d_attach_verify_event_trigger.sql` — attached `DEFERRABLE INITIALLY DEFERRED` constraint trigger `verify_appointment_event_paired` on `public.appointments`.
+62. `20261229132104_phase_3_6_3a_cancellation_rpcs.sql` — implemented `execute_appointment_cancellation()`, `cancel_appointment()`, and `cancel_my_online_appointment()`.
+63. `20261229132225_phase_3_6_3b_reschedule_rpcs.sql` — implemented `execute_appointment_reschedule()`, `reschedule_appointment()`, and `reschedule_my_online_appointment()`.
+64. `20261229132444_phase_3_6_3c_policy_update_rpc.sql` — implemented owner-only `update_clinic_appointment_policies()`.
+65. `20261229133503_phase_3_6_4a_get_appointment_history.sql` — added staff/own-doctor `get_appointment_history()`.
+66. `20261229133528_phase_3_6_4b_get_reschedule_slots.sql` — added `get_reschedule_available_slots()` excluding the active appointment's own interval.
+67. `20261229133620_phase_3_6_4c_patient_online_appointments_list.sql` — added keyset-paginated `get_my_online_appointments()`.
+68. `20261229133654_phase_3_6_4d_online_events_and_reschedule_slots.sql` — added sanitized `get_my_online_appointment_events()` and `get_my_online_reschedule_slots()`.
+69. `20261229134544_phase_3_6_4e_staff_lifecycle_reads.sql` — added `get_clinic_appointment_lifecycle_summary()`, `get_clinic_appointments_v2()`, and `get_clinic_appointment_details_v2()`.
+70. `20261229134703_phase_3_6_4f_online_confirmation_lifecycle_reads.sql` — updated `get_my_online_appointment_details` for archived-patient view/cancel access and added `get_my_online_appointment_lifecycle_details()` + `_by_slug()`.
+71. `20261229142257_phase_3_6_5_fix_deferred_event_trigger_security.sql` — switched `private.verify_appointment_event_paired()` to `SECURITY DEFINER` (`search_path = ''`) with revoked client grants so PostgREST commit verification runs without exposing `public.appointment_events` `SELECT`. See [`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md).
 
 ### Authoring & Applying New Migrations
 Never edit already-applied migration files or reset the remote database. Always create incremental migrations:

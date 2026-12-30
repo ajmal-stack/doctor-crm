@@ -6,12 +6,14 @@ import { ErrorState } from "@/components/dashboard/ui-primitives";
 import { AccessDeniedState } from "@/components/rbac/access-denied-state";
 import {
   checkClinicDoctorAppointmentEligibility,
+  loadAppointmentHistory,
   loadClinicAppointmentDetails,
 } from "@/lib/appointments/data";
 import { authorizeClinicAnyPermission } from "@/lib/auth/guards";
 import { loadUserProfileRecord } from "@/lib/dashboard/data";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import { isValidUuid } from "@/lib/rbac/invitations";
+import { hasClinicPermission } from "@/lib/rbac/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -94,11 +96,12 @@ export default async function AppointmentDetailPage({
     );
   }
 
-  const detailResult = await loadClinicAppointmentDetails(
-    supabase,
-    clinic.id,
-    appointmentId
-  );
+  const [detailResult, historyResult] = await Promise.all([
+    loadClinicAppointmentDetails(supabase, clinic.id, appointmentId),
+    hasClinicPermission(role, "appointments.history.view")
+      ? loadAppointmentHistory(supabase, clinic.id, appointmentId)
+      : Promise.resolve({ ok: true as const, data: [] }),
+  ]);
 
   if (!detailResult.ok) {
     if (detailResult.code === "FORBIDDEN") {
@@ -165,6 +168,13 @@ export default async function AppointmentDetailPage({
     );
   }
 
+  const clinicToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: detailResult.data.timezone || "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
   return (
     <DashboardShell
       clinicId={clinic.id}
@@ -181,6 +191,10 @@ export default async function AppointmentDetailPage({
         clinicName={clinic.name}
         currentRole={role}
         appointment={detailResult.data}
+        clinicToday={clinicToday}
+        maxAdvanceDays={clinic.clinic_settings?.online_booking_max_days ?? 90}
+        initialHistory={historyResult.ok ? historyResult.data : []}
+        historyError={historyResult.ok ? null : historyResult.message}
       />
     </DashboardShell>
   );

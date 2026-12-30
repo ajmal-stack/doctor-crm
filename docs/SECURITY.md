@@ -169,7 +169,7 @@ And set PostgREST transaction-local HTTP metadata:
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
   - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
-  - `Cache-Control: private, no-store, no-cache, max-age=0, must-revalidate`, `Pragma: no-cache`, and `X-Robots-Tag: noindex, nofollow, noarchive` on `/auth/*`, `/book/*`, `/invite/*`, `/dashboard/*`, `/onboarding/*`, `/post-auth/*`, `/reset-password/*`, and `/verify-email/*`
+  - `Cache-Control: private, no-store, no-cache, max-age=0, must-revalidate`, `Pragma: no-cache`, and `X-Robots-Tag: noindex, nofollow, noarchive` on `/auth/*`, `/book/*`, `/my-appointments`, `/invite/*`, `/dashboard/*`, `/onboarding/*`, `/post-auth/*`, `/reset-password/*`, and `/verify-email/*`
   - `Strict-Transport-Security: max-age=31536000` (emitted dynamically in production HTTPS deployments only; excludes `includeSubDomains` and `preload` until domain scope is verified)
   - `Content-Security-Policy-Report-Only`:
     - `default-src 'self'`
@@ -227,7 +227,7 @@ Planned architectural controls before launching Phase 3+ patient/clinical module
 
 ## 12. Production Deployment Checklist (Remaining Pre-Launch Blockers)
 
-- [x] Phase 2.5–3.5 database migrations applied (`56/56` synchronized), keeping `private.platform_feature_flags.online_booking_launch_enabled = false` until public launch gates below are cleared ([`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md))
+- [x] Phase 2.5–3.6 database migrations applied (`71/71` synchronized across `15` public and `7` private RLS-enabled tables, including append-only `appointment_events` ledger & `appointment_mutation_idempotency`), keeping `private.platform_feature_flags.online_booking_launch_enabled = false` until public launch gates below are cleared ([`docs/ONLINE-BOOKING.md`](./ONLINE-BOOKING.md), [`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md))
 - [x] Fail-closed `SITE_URL` / `NEXT_PUBLIC_SITE_URL` production origin enforcement & security headers deployed (`CSP` in `Report-Only`)
 - [x] `npm audit` & `npm audit --omit=dev` clean (`0` vulnerabilities) and `npx turbo run test lint check-types build --force` passing
 - [ ] **Configure Custom SMTP (Resend) & verify real inbox delivery** for signup, verification resend, password recovery, and Phase 3.5 passwordless email OTP links

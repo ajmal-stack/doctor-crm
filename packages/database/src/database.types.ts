@@ -14,6 +14,143 @@ export type Database = {
   }
   public: {
     Tables: {
+      appointment_events: {
+        Row: {
+          actor_id: string | null
+          actor_role: string | null
+          actor_type: string
+          appointment_id: string
+          appointment_version: number
+          clinic_id: string
+          created_at: string
+          currency: string
+          event_type: Database["public"]["Enums"]["appointment_event_type"]
+          id: string
+          mutation_idempotency_key: string | null
+          new_appointment_date: string
+          new_consultation_fee: number
+          new_duration_minutes: number
+          new_end_at: string
+          new_patient_reschedule_count: number
+          new_reschedule_count: number
+          new_schedule_version: number
+          new_start_at: string
+          new_status: Database["public"]["Enums"]["appointment_status"]
+          previous_appointment_date: string | null
+          previous_consultation_fee: number | null
+          previous_duration_minutes: number | null
+          previous_end_at: string | null
+          previous_patient_reschedule_count: number | null
+          previous_reschedule_count: number | null
+          previous_schedule_version: number | null
+          previous_start_at: string | null
+          previous_status:
+            | Database["public"]["Enums"]["appointment_status"]
+            | null
+          reason_code:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          timezone: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id?: string | null
+          actor_role?: string | null
+          actor_type: string
+          appointment_id: string
+          appointment_version: number
+          clinic_id: string
+          created_at?: string
+          currency?: string
+          event_type: Database["public"]["Enums"]["appointment_event_type"]
+          id?: string
+          mutation_idempotency_key?: string | null
+          new_appointment_date: string
+          new_consultation_fee: number
+          new_duration_minutes: number
+          new_end_at: string
+          new_patient_reschedule_count: number
+          new_reschedule_count: number
+          new_schedule_version: number
+          new_start_at: string
+          new_status: Database["public"]["Enums"]["appointment_status"]
+          previous_appointment_date?: string | null
+          previous_consultation_fee?: number | null
+          previous_duration_minutes?: number | null
+          previous_end_at?: string | null
+          previous_patient_reschedule_count?: number | null
+          previous_reschedule_count?: number | null
+          previous_schedule_version?: number | null
+          previous_start_at?: string | null
+          previous_status?:
+            | Database["public"]["Enums"]["appointment_status"]
+            | null
+          reason_code?:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          timezone?: string
+        }
+        Update: {
+          actor_id?: string | null
+          actor_role?: string | null
+          actor_type?: string
+          appointment_id?: string
+          appointment_version?: number
+          clinic_id?: string
+          created_at?: string
+          currency?: string
+          event_type?: Database["public"]["Enums"]["appointment_event_type"]
+          id?: string
+          mutation_idempotency_key?: string | null
+          new_appointment_date?: string
+          new_consultation_fee?: number
+          new_duration_minutes?: number
+          new_end_at?: string
+          new_patient_reschedule_count?: number
+          new_reschedule_count?: number
+          new_schedule_version?: number
+          new_start_at?: string
+          new_status?: Database["public"]["Enums"]["appointment_status"]
+          previous_appointment_date?: string | null
+          previous_consultation_fee?: number | null
+          previous_duration_minutes?: number | null
+          previous_end_at?: string | null
+          previous_patient_reschedule_count?: number | null
+          previous_reschedule_count?: number | null
+          previous_schedule_version?: number | null
+          previous_start_at?: string | null
+          previous_status?:
+            | Database["public"]["Enums"]["appointment_status"]
+            | null
+          reason_code?:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          timezone?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointment_events_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "appointment_events_appointment_fkey"
+            columns: ["clinic_id", "appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "appointment_events_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       appointments: {
         Row: {
           appointment_code: string
@@ -21,6 +158,12 @@ export type Database = {
           appointment_duration_minutes: number
           booking_actor_type: string
           booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          cancellation_reason_code:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          cancelled_by_actor_type: string | null
           clinic_doctor_id: string
           clinic_id: string
           consultation_fee: number
@@ -32,10 +175,18 @@ export type Database = {
           end_at: string
           id: string
           idempotency_key: string
+          last_reschedule_reason_code:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          last_rescheduled_at: string | null
+          last_rescheduled_by: string | null
+          last_rescheduled_by_actor_type: string | null
           online_patient_link_id: string | null
           patient_id: string
+          patient_reschedule_count: number
           request_hash: string
           request_hash_version: number
+          reschedule_count: number
           schedule_version: number
           start_at: string
           status: Database["public"]["Enums"]["appointment_status"]
@@ -51,6 +202,12 @@ export type Database = {
           appointment_duration_minutes: number
           booking_actor_type?: string
           booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
+          cancellation_reason_code?:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          cancelled_by_actor_type?: string | null
           clinic_doctor_id: string
           clinic_id: string
           consultation_fee: number
@@ -62,10 +219,18 @@ export type Database = {
           end_at: string
           id?: string
           idempotency_key: string
+          last_reschedule_reason_code?:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          last_rescheduled_at?: string | null
+          last_rescheduled_by?: string | null
+          last_rescheduled_by_actor_type?: string | null
           online_patient_link_id?: string | null
           patient_id: string
+          patient_reschedule_count?: number
           request_hash: string
           request_hash_version?: number
+          reschedule_count?: number
           schedule_version: number
           start_at: string
           status?: Database["public"]["Enums"]["appointment_status"]
@@ -80,6 +245,12 @@ export type Database = {
           appointment_duration_minutes?: number
           booking_actor_type?: string
           booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
+          cancellation_reason_code?:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          cancelled_by_actor_type?: string | null
           clinic_doctor_id?: string
           clinic_id?: string
           consultation_fee?: number
@@ -91,10 +262,18 @@ export type Database = {
           end_at?: string
           id?: string
           idempotency_key?: string
+          last_reschedule_reason_code?:
+            | Database["public"]["Enums"]["appointment_change_reason"]
+            | null
+          last_rescheduled_at?: string | null
+          last_rescheduled_by?: string | null
+          last_rescheduled_by_actor_type?: string | null
           online_patient_link_id?: string | null
           patient_id?: string
+          patient_reschedule_count?: number
           request_hash?: string
           request_hash_version?: number
+          reschedule_count?: number
           schedule_version?: number
           start_at?: string
           status?: Database["public"]["Enums"]["appointment_status"]
@@ -104,6 +283,13 @@ export type Database = {
           version?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "appointments_cancelled_by_fkey"
+            columns: ["cancelled_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "appointments_clinic_doctor_fkey"
             columns: [
@@ -131,6 +317,13 @@ export type Database = {
           {
             foreignKeyName: "appointments_created_by_fkey"
             columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "appointments_last_rescheduled_by_fkey"
+            columns: ["last_rescheduled_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -401,15 +594,21 @@ export type Database = {
       }
       clinic_settings: {
         Row: {
+          allow_patient_self_cancellation: boolean
+          allow_patient_self_rescheduling: boolean
           appointment_duration: number
           clinic_id: string
           currency: string
           logo_url: string | null
+          max_patient_reschedules_per_appointment: number
           online_booking_enabled: boolean
           online_booking_max_active_per_user: number
           online_booking_max_days: number
           online_booking_min_lead_minutes: number
           online_booking_verification_mode: Database["public"]["Enums"]["online_verification_mode"]
+          patient_cancellation_cutoff_minutes: number
+          patient_reschedule_cutoff_minutes: number
+          policy_version: number
           public_booking_contact_phone: string | null
           public_booking_display_address: string | null
           timezone: string
@@ -417,30 +616,42 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          allow_patient_self_cancellation?: boolean
+          allow_patient_self_rescheduling?: boolean
           appointment_duration?: number
           clinic_id: string
           currency?: string
           logo_url?: string | null
+          max_patient_reschedules_per_appointment?: number
           online_booking_enabled?: boolean
           online_booking_max_active_per_user?: number
           online_booking_max_days?: number
           online_booking_min_lead_minutes?: number
           online_booking_verification_mode?: Database["public"]["Enums"]["online_verification_mode"]
+          patient_cancellation_cutoff_minutes?: number
+          patient_reschedule_cutoff_minutes?: number
+          policy_version?: number
           public_booking_contact_phone?: string | null
           public_booking_display_address?: string | null
           timezone?: string
           updated_at?: string
         }
         Update: {
+          allow_patient_self_cancellation?: boolean
+          allow_patient_self_rescheduling?: boolean
           appointment_duration?: number
           clinic_id?: string
           currency?: string
           logo_url?: string | null
+          max_patient_reschedules_per_appointment?: number
           online_booking_enabled?: boolean
           online_booking_max_active_per_user?: number
           online_booking_max_days?: number
           online_booking_min_lead_minutes?: number
           online_booking_verification_mode?: Database["public"]["Enums"]["online_verification_mode"]
+          patient_cancellation_cutoff_minutes?: number
+          patient_reschedule_cutoff_minutes?: number
+          policy_version?: number
           public_booking_contact_phone?: string | null
           public_booking_display_address?: string | null
           timezone?: string
@@ -978,6 +1189,26 @@ export type Database = {
         }
         Returns: Json
       }
+      cancel_appointment: {
+        Args: {
+          p_appointment_id: string
+          p_clinic_id: string
+          p_expected_version: number
+          p_idempotency_key: string
+          p_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+        }
+        Returns: Json
+      }
+      cancel_my_online_appointment: {
+        Args: {
+          p_appointment_id: string
+          p_clinic_id: string
+          p_expected_version: number
+          p_idempotency_key: string
+          p_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+        }
+        Returns: Json
+      }
       check_clinic_slug_available: {
         Args: { p_slug: string }
         Returns: boolean
@@ -1102,6 +1333,41 @@ export type Database = {
           is_patient_only: boolean
         }[]
       }
+      get_appointment_history: {
+        Args: { p_appointment_id: string; p_clinic_id: string }
+        Returns: {
+          actor_display_name: string
+          actor_role: string
+          actor_type: string
+          appointment_id: string
+          appointment_version: number
+          clinic_id: string
+          created_at: string
+          currency: string
+          event_id: string
+          event_type: Database["public"]["Enums"]["appointment_event_type"]
+          new_appointment_date: string
+          new_consultation_fee: number
+          new_duration_minutes: number
+          new_end_at: string
+          new_patient_reschedule_count: number
+          new_reschedule_count: number
+          new_schedule_version: number
+          new_start_at: string
+          new_status: Database["public"]["Enums"]["appointment_status"]
+          previous_appointment_date: string
+          previous_consultation_fee: number
+          previous_duration_minutes: number
+          previous_end_at: string
+          previous_patient_reschedule_count: number
+          previous_reschedule_count: number
+          previous_schedule_version: number
+          previous_start_at: string
+          previous_status: Database["public"]["Enums"]["appointment_status"]
+          reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          timezone: string
+        }[]
+      }
       get_associable_clinic_doctors: {
         Args: { p_clinic_id: string }
         Returns: {
@@ -1152,6 +1418,70 @@ export type Database = {
           version: number
         }[]
       }
+      get_clinic_appointment_details_v2: {
+        Args: { p_appointment_id: string; p_clinic_id: string }
+        Returns: {
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_actor_type: string
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          cancellation_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          cancelled_at: string
+          cancelled_by_actor_type: string
+          cancelled_by_name: string
+          clinic_doctor_id: string
+          clinic_id: string
+          consultation_fee: number
+          created_at: string
+          created_by_name: string
+          currency: string
+          doctor_member_role: Database["public"]["Enums"]["clinic_role"]
+          doctor_member_status: Database["public"]["Enums"]["clinic_member_status"]
+          doctor_professional_name: string
+          doctor_qualifications: string
+          doctor_registration_council: string
+          doctor_registration_number: string
+          doctor_specialization: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          end_at: string
+          id: string
+          last_reschedule_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          last_rescheduled_at: string
+          last_rescheduled_by_actor_type: string
+          last_rescheduled_by_name: string
+          patient_approximate_birth_year: number
+          patient_code: string
+          patient_date_of_birth: string
+          patient_email: string
+          patient_full_name: string
+          patient_gender: Database["public"]["Enums"]["patient_gender"]
+          patient_id: string
+          patient_phone: string
+          patient_reschedule_count: number
+          patient_status: Database["public"]["Enums"]["patient_status"]
+          reschedule_count: number
+          schedule_version: number
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+          updated_at: string
+          version: number
+        }[]
+      }
+      get_clinic_appointment_lifecycle_summary: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          clinic_id: string
+          clinic_timezone: string
+          clinic_today: string
+          scope: string
+          today_cancelled: number
+          today_scheduled: number
+          today_total: number
+          upcoming_7_days_scheduled: number
+        }[]
+      }
       get_clinic_appointment_summary: {
         Args: { p_clinic_id: string }
         Returns: {
@@ -1198,6 +1528,52 @@ export type Database = {
           patient_id: string
           patient_phone: string
           patient_status: Database["public"]["Enums"]["patient_status"]
+          schedule_version: number
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+          updated_at: string
+        }[]
+      }
+      get_clinic_appointments_v2: {
+        Args: {
+          p_booking_source?: Database["public"]["Enums"]["appointment_booking_source"]
+          p_clinic_doctor_id?: string
+          p_clinic_id: string
+          p_cursor_id?: string
+          p_cursor_start_at?: string
+          p_end_date?: string
+          p_page_size?: number
+          p_patient_id?: string
+          p_start_date?: string
+          p_status?: Database["public"]["Enums"]["appointment_status"]
+        }
+        Returns: {
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          cancellation_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          cancelled_at: string
+          clinic_doctor_id: string
+          clinic_id: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_professional_name: string
+          doctor_specialization: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          end_at: string
+          has_more: boolean
+          id: string
+          last_rescheduled_at: string
+          patient_code: string
+          patient_full_name: string
+          patient_id: string
+          patient_phone: string
+          patient_reschedule_count: number
+          patient_status: Database["public"]["Enums"]["patient_status"]
+          reschedule_count: number
           schedule_version: number
           start_at: string
           status: Database["public"]["Enums"]["appointment_status"]
@@ -1416,6 +1792,191 @@ export type Database = {
           timezone: string
         }[]
       }
+      get_my_online_appointment_events: {
+        Args: { p_appointment_id: string; p_clinic_id: string }
+        Returns: {
+          actor_display_name: string
+          actor_type: string
+          appointment_id: string
+          appointment_version: number
+          clinic_id: string
+          created_at: string
+          currency: string
+          event_id: string
+          event_type: Database["public"]["Enums"]["appointment_event_type"]
+          new_appointment_date: string
+          new_consultation_fee: number
+          new_duration_minutes: number
+          new_end_at: string
+          new_patient_reschedule_count: number
+          new_reschedule_count: number
+          new_start_at: string
+          new_status: Database["public"]["Enums"]["appointment_status"]
+          previous_appointment_date: string
+          previous_consultation_fee: number
+          previous_duration_minutes: number
+          previous_end_at: string
+          previous_patient_reschedule_count: number
+          previous_reschedule_count: number
+          previous_start_at: string
+          previous_status: Database["public"]["Enums"]["appointment_status"]
+          reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          timezone: string
+        }[]
+      }
+      get_my_online_appointment_lifecycle_details: {
+        Args: { p_appointment_id: string; p_clinic_id: string }
+        Returns: {
+          allow_patient_self_cancellation: boolean
+          allow_patient_self_rescheduling: boolean
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          cancellation_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          cancelled_at: string
+          clinic_city: string
+          clinic_doctor_id: string
+          clinic_id: string
+          clinic_name: string
+          clinic_online_booking_enabled: boolean
+          clinic_slug: string
+          clinic_state: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_member_status: Database["public"]["Enums"]["clinic_member_status"]
+          doctor_online_booking_enabled: boolean
+          doctor_professional_name: string
+          doctor_qualifications: string
+          doctor_specialization: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          end_at: string
+          id: string
+          last_reschedule_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          last_rescheduled_at: string
+          max_patient_reschedules_per_appointment: number
+          patient_cancellation_cutoff_minutes: number
+          patient_code: string
+          patient_full_name: string
+          patient_reschedule_count: number
+          patient_reschedule_cutoff_minutes: number
+          patient_status: Database["public"]["Enums"]["patient_status"]
+          public_booking_contact_phone: string
+          public_booking_display_address: string
+          relationship_label: Database["public"]["Enums"]["patient_account_link_relation"]
+          reschedule_count: number
+          schedule_version: number
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+          version: number
+        }[]
+      }
+      get_my_online_appointment_lifecycle_details_by_slug: {
+        Args: { p_appointment_id: string; p_clinic_slug: string }
+        Returns: {
+          allow_patient_self_cancellation: boolean
+          allow_patient_self_rescheduling: boolean
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          cancellation_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          cancelled_at: string
+          clinic_city: string
+          clinic_doctor_id: string
+          clinic_id: string
+          clinic_name: string
+          clinic_online_booking_enabled: boolean
+          clinic_slug: string
+          clinic_state: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_member_status: Database["public"]["Enums"]["clinic_member_status"]
+          doctor_online_booking_enabled: boolean
+          doctor_professional_name: string
+          doctor_qualifications: string
+          doctor_specialization: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          end_at: string
+          id: string
+          last_reschedule_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          last_rescheduled_at: string
+          max_patient_reschedules_per_appointment: number
+          patient_cancellation_cutoff_minutes: number
+          patient_code: string
+          patient_full_name: string
+          patient_reschedule_count: number
+          patient_reschedule_cutoff_minutes: number
+          patient_status: Database["public"]["Enums"]["patient_status"]
+          public_booking_contact_phone: string
+          public_booking_display_address: string
+          relationship_label: Database["public"]["Enums"]["patient_account_link_relation"]
+          reschedule_count: number
+          schedule_version: number
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+          version: number
+        }[]
+      }
+      get_my_online_appointments: {
+        Args: {
+          p_cursor_id?: string
+          p_cursor_start_at?: string
+          p_filter_mode?: string
+          p_limit?: number
+        }
+        Returns: {
+          allow_patient_self_cancellation: boolean
+          allow_patient_self_rescheduling: boolean
+          appointment_code: string
+          appointment_date: string
+          appointment_duration_minutes: number
+          booking_source: Database["public"]["Enums"]["appointment_booking_source"]
+          cancellation_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          cancelled_at: string
+          clinic_city: string
+          clinic_doctor_id: string
+          clinic_id: string
+          clinic_name: string
+          clinic_online_booking_enabled: boolean
+          clinic_slug: string
+          clinic_state: string
+          consultation_fee: number
+          created_at: string
+          currency: string
+          doctor_member_status: Database["public"]["Enums"]["clinic_member_status"]
+          doctor_online_booking_enabled: boolean
+          doctor_professional_name: string
+          doctor_qualifications: string
+          doctor_specialization: string
+          doctor_status: Database["public"]["Enums"]["clinic_doctor_status"]
+          end_at: string
+          has_more: boolean
+          id: string
+          last_reschedule_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+          last_rescheduled_at: string
+          max_patient_reschedules_per_appointment: number
+          patient_cancellation_cutoff_minutes: number
+          patient_code: string
+          patient_full_name: string
+          patient_reschedule_count: number
+          patient_reschedule_cutoff_minutes: number
+          patient_status: Database["public"]["Enums"]["patient_status"]
+          public_booking_contact_phone: string
+          public_booking_display_address: string
+          relationship_label: Database["public"]["Enums"]["patient_account_link_relation"]
+          reschedule_count: number
+          schedule_version: number
+          start_at: string
+          status: Database["public"]["Enums"]["appointment_status"]
+          timezone: string
+          version: number
+        }[]
+      }
       get_my_online_booking_patients: {
         Args: { p_clinic_id: string }
         Returns: {
@@ -1432,6 +1993,27 @@ export type Database = {
           patient_id: string
           phone: string
           relationship_label: Database["public"]["Enums"]["patient_account_link_relation"]
+        }[]
+      }
+      get_my_online_reschedule_slots: {
+        Args: {
+          p_appointment_id: string
+          p_clinic_id: string
+          p_end_date: string
+          p_start_date: string
+        }
+        Returns: {
+          clinic_timezone: string
+          consultation_fee: number
+          currency: string
+          duration_minutes: number
+          end_local_time: string
+          schedule_source: string
+          schedule_version: number
+          slot_date: string
+          slot_end_at: string
+          slot_start_at: string
+          start_local_time: string
         }[]
       }
       get_online_booking_launch_status: {
@@ -1496,6 +2078,27 @@ export type Database = {
           start_local_time: string
         }[]
       }
+      get_reschedule_available_slots: {
+        Args: {
+          p_appointment_id: string
+          p_clinic_id: string
+          p_end_date: string
+          p_start_date: string
+        }
+        Returns: {
+          clinic_timezone: string
+          consultation_fee: number
+          currency: string
+          duration_minutes: number
+          end_local_time: string
+          schedule_source: string
+          schedule_version: number
+          slot_date: string
+          slot_end_at: string
+          slot_start_at: string
+          start_local_time: string
+        }[]
+      }
       get_user_profile_integrity_summary: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1545,8 +2148,48 @@ export type Database = {
         }
         Returns: Json
       }
+      reschedule_appointment: {
+        Args: {
+          p_appointment_id: string
+          p_clinic_id: string
+          p_expected_consultation_fee: number
+          p_expected_duration_minutes: number
+          p_expected_schedule_version: number
+          p_expected_version: number
+          p_idempotency_key: string
+          p_new_start_at: string
+          p_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+        }
+        Returns: Json
+      }
+      reschedule_my_online_appointment: {
+        Args: {
+          p_appointment_id: string
+          p_clinic_id: string
+          p_expected_consultation_fee: number
+          p_expected_duration_minutes: number
+          p_expected_schedule_version: number
+          p_expected_version: number
+          p_idempotency_key: string
+          p_new_start_at: string
+          p_reason_code: Database["public"]["Enums"]["appointment_change_reason"]
+        }
+        Returns: Json
+      }
       revoke_clinic_invitation: {
         Args: { p_invitation_id: string }
+        Returns: Json
+      }
+      update_clinic_appointment_policies: {
+        Args: {
+          p_allow_patient_self_cancellation: boolean
+          p_allow_patient_self_rescheduling: boolean
+          p_clinic_id: string
+          p_expected_policy_version: number
+          p_max_patient_reschedules_per_appointment: number
+          p_patient_cancellation_cutoff_minutes: number
+          p_patient_reschedule_cutoff_minutes: number
+        }
         Returns: Json
       }
       update_clinic_doctor_settings: {
@@ -1636,6 +2279,18 @@ export type Database = {
     }
     Enums: {
       appointment_booking_source: "staff" | "walk_in" | "online"
+      appointment_change_reason:
+        | "patient_request"
+        | "patient_schedule_conflict"
+        | "other_personal_reason"
+        | "doctor_unavailable"
+        | "clinic_holiday_or_closure"
+        | "clinic_schedule_adjustment"
+        | "booked_in_error"
+        | "duplicate_booking"
+        | "administrative_cancellation"
+        | "patient_requested_via_desk"
+      appointment_event_type: "created" | "rescheduled" | "cancelled"
       appointment_status:
         | "scheduled"
         | "checked_in"
@@ -1802,6 +2457,19 @@ export const Constants = {
   public: {
     Enums: {
       appointment_booking_source: ["staff", "walk_in", "online"],
+      appointment_change_reason: [
+        "patient_request",
+        "patient_schedule_conflict",
+        "other_personal_reason",
+        "doctor_unavailable",
+        "clinic_holiday_or_closure",
+        "clinic_schedule_adjustment",
+        "booked_in_error",
+        "duplicate_booking",
+        "administrative_cancellation",
+        "patient_requested_via_desk",
+      ],
+      appointment_event_type: ["created", "rescheduled", "cancelled"],
       appointment_status: [
         "scheduled",
         "checked_in",
@@ -1847,3 +2515,4 @@ export const Constants = {
     },
   },
 } as const
+

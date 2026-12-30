@@ -13,6 +13,12 @@ export type ClinicSettingsSummary = Pick<
   | "online_booking_verification_mode"
   | "public_booking_display_address"
   | "public_booking_contact_phone"
+  | "allow_patient_self_cancellation"
+  | "allow_patient_self_rescheduling"
+  | "patient_cancellation_cutoff_minutes"
+  | "patient_reschedule_cutoff_minutes"
+  | "max_patient_reschedules_per_appointment"
+  | "policy_version"
 >;
 
 export type ClinicSummary = Pick<

@@ -17,6 +17,8 @@ import {
 } from "@/lib/supabase/rpc-envelope";
 import {
   APPOINTMENT_PAGE_SIZE_DEFAULT,
+  type AppointmentChangeReasonCode,
+  type AppointmentEventType,
   validateAppointmentDirectoryFilterInput,
 } from "./validation";
 
@@ -26,6 +28,7 @@ export interface AppointmentSummaryData {
   clinicToday: string;
   todayTotal: number;
   todayScheduled: number;
+  todayCancelled: number;
   upcoming7DaysScheduled: number;
   scope: "clinic" | "own";
 }
@@ -55,6 +58,11 @@ export interface AppointmentDirectoryRow {
   doctorStatus: ClinicDoctorStatus;
   createdAt: string;
   updatedAt: string;
+  rescheduleCount: number;
+  patientRescheduleCount: number;
+  lastRescheduledAt: string | null;
+  cancelledAt: string | null;
+  cancellationReasonCode: AppointmentChangeReasonCode | null;
 }
 
 export interface AppointmentDetailRecord {
@@ -93,6 +101,64 @@ export interface AppointmentDetailRecord {
   createdByName: string | null;
   createdAt: string;
   updatedAt: string;
+  rescheduleCount: number;
+  patientRescheduleCount: number;
+  lastRescheduledAt: string | null;
+  lastRescheduledByName: string | null;
+  lastRescheduledByActorType: "clinic_staff" | "patient_account" | null;
+  lastRescheduleReasonCode: AppointmentChangeReasonCode | null;
+  cancelledAt: string | null;
+  cancelledByName: string | null;
+  cancelledByActorType: "clinic_staff" | "patient_account" | null;
+  cancellationReasonCode: AppointmentChangeReasonCode | null;
+  doctorMemberRole: ClinicRole | null;
+}
+
+export interface AppointmentHistoryEventItem {
+  eventId: string;
+  clinicId: string;
+  appointmentId: string;
+  eventType: AppointmentEventType;
+  appointmentVersion: number;
+  previousStatus: AppointmentStatus | null;
+  newStatus: AppointmentStatus;
+  previousAppointmentDate: string | null;
+  previousStartAt: string | null;
+  previousEndAt: string | null;
+  previousDurationMinutes: number | null;
+  previousConsultationFee: number | null;
+  previousScheduleVersion: number | null;
+  previousRescheduleCount: number | null;
+  previousPatientRescheduleCount: number | null;
+  newAppointmentDate: string;
+  newStartAt: string;
+  newEndAt: string;
+  newDurationMinutes: number;
+  newConsultationFee: number;
+  newScheduleVersion: number;
+  newRescheduleCount: number;
+  newPatientRescheduleCount: number;
+  currency: string;
+  timezone: string;
+  reasonCode: AppointmentChangeReasonCode | null;
+  actorType: "clinic_staff" | "patient_account";
+  actorRole: string | null;
+  actorDisplayName: string;
+  createdAt: string;
+}
+
+export interface RescheduleAvailableSlotItem {
+  slotDate: string;
+  slotStartAt: string;
+  slotEndAt: string;
+  startLocalTime: string;
+  endLocalTime: string;
+  durationMinutes: number;
+  scheduleSource: string;
+  scheduleVersion: number;
+  clinicTimezone: string;
+  consultationFee: number;
+  currency: string;
 }
 
 export interface AppointmentKeysetCursor {
@@ -167,7 +233,7 @@ function mapAppointmentReadError<T>(
 }
 
 function mapDirectoryRow(
-  row: Database["public"]["Functions"]["get_clinic_appointments"]["Returns"][number]
+  row: Database["public"]["Functions"]["get_clinic_appointments_v2"]["Returns"][number]
 ): AppointmentDirectoryRow {
   return {
     id: row.id,
@@ -194,6 +260,11 @@ function mapDirectoryRow(
     doctorStatus: row.doctor_status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    rescheduleCount: row.reschedule_count,
+    patientRescheduleCount: row.patient_reschedule_count,
+    lastRescheduledAt: row.last_rescheduled_at,
+    cancelledAt: row.cancelled_at,
+    cancellationReasonCode: row.cancellation_reason_code,
   };
 }
 
@@ -229,9 +300,12 @@ export async function loadClinicAppointmentSummary(
     };
   }
 
-  const { data, error } = await supabase.rpc("get_clinic_appointment_summary", {
-    p_clinic_id: clinicId,
-  });
+  const { data, error } = await supabase.rpc(
+    "get_clinic_appointment_lifecycle_summary",
+    {
+      p_clinic_id: clinicId,
+    }
+  );
 
   if (error) {
     return mapAppointmentReadError(
@@ -257,6 +331,7 @@ export async function loadClinicAppointmentSummary(
       clinicToday: row.clinic_today,
       todayTotal: row.today_total,
       todayScheduled: row.today_scheduled,
+      todayCancelled: row.today_cancelled,
       upcoming7DaysScheduled: row.upcoming_7_days_scheduled,
       scope: row.scope === "own" ? "own" : "clinic",
     },
@@ -298,7 +373,7 @@ export async function loadClinicAppointmentsPage(
     };
   }
 
-  const { data, error } = await supabase.rpc("get_clinic_appointments", {
+  const { data, error } = await supabase.rpc("get_clinic_appointments_v2", {
     p_clinic_id: validated.data.clinicId,
     p_start_date: validated.data.startDate ?? undefined,
     p_end_date: validated.data.endDate ?? undefined,
@@ -349,7 +424,7 @@ export async function loadClinicAppointmentDetails(
     };
   }
 
-  const { data, error } = await supabase.rpc("get_clinic_appointment_details", {
+  const { data, error } = await supabase.rpc("get_clinic_appointment_details_v2", {
     p_clinic_id: clinicId,
     p_appointment_id: appointmentId,
   });
@@ -412,6 +487,148 @@ export async function loadClinicAppointmentDetails(
       createdByName: row.created_by_name,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+      rescheduleCount: row.reschedule_count,
+      patientRescheduleCount: row.patient_reschedule_count,
+      lastRescheduledAt: row.last_rescheduled_at,
+      lastRescheduledByName: row.last_rescheduled_by_name,
+      lastRescheduledByActorType:
+        row.last_rescheduled_by_actor_type === "patient_account"
+          ? "patient_account"
+          : row.last_rescheduled_by_actor_type === "clinic_staff"
+            ? "clinic_staff"
+            : null,
+      lastRescheduleReasonCode: row.last_reschedule_reason_code,
+      cancelledAt: row.cancelled_at,
+      cancelledByName: row.cancelled_by_name,
+      cancelledByActorType:
+        row.cancelled_by_actor_type === "patient_account"
+          ? "patient_account"
+          : row.cancelled_by_actor_type === "clinic_staff"
+            ? "clinic_staff"
+            : null,
+      cancellationReasonCode: row.cancellation_reason_code,
+      doctorMemberRole: row.doctor_member_role,
     },
   };
+}
+
+export async function loadAppointmentHistory(
+  supabase: SupabaseClient<Database>,
+  clinicId: string,
+  appointmentId: string
+): Promise<AppointmentReadResult<AppointmentHistoryEventItem[]>> {
+  if (!isValidUuid(clinicId) || !isValidUuid(appointmentId)) {
+    return {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: "Invalid clinic or appointment identifier.",
+    };
+  }
+
+  const { data, error } = await supabase.rpc("get_appointment_history", {
+    p_clinic_id: clinicId,
+    p_appointment_id: appointmentId,
+  });
+
+  if (error) {
+    return mapAppointmentReadError(
+      error,
+      "Unable to load appointment lifecycle history."
+    );
+  }
+
+  const rows = (Array.isArray(data) ? data : []).map(
+    (
+      row: Database["public"]["Functions"]["get_appointment_history"]["Returns"][number]
+    ): AppointmentHistoryEventItem => ({
+      eventId: row.event_id,
+      clinicId: row.clinic_id,
+      appointmentId: row.appointment_id,
+      eventType: row.event_type,
+      appointmentVersion: row.appointment_version,
+      previousStatus: row.previous_status,
+      newStatus: row.new_status,
+      previousAppointmentDate: row.previous_appointment_date,
+      previousStartAt: row.previous_start_at,
+      previousEndAt: row.previous_end_at,
+      previousDurationMinutes: row.previous_duration_minutes,
+      previousConsultationFee:
+        row.previous_consultation_fee === null
+          ? null
+          : Number(row.previous_consultation_fee),
+      previousScheduleVersion: row.previous_schedule_version,
+      previousRescheduleCount: row.previous_reschedule_count,
+      previousPatientRescheduleCount: row.previous_patient_reschedule_count,
+      newAppointmentDate: row.new_appointment_date,
+      newStartAt: row.new_start_at,
+      newEndAt: row.new_end_at,
+      newDurationMinutes: row.new_duration_minutes,
+      newConsultationFee: Number(row.new_consultation_fee),
+      newScheduleVersion: row.new_schedule_version,
+      newRescheduleCount: row.new_reschedule_count,
+      newPatientRescheduleCount: row.new_patient_reschedule_count,
+      currency: row.currency,
+      timezone: row.timezone,
+      reasonCode: row.reason_code,
+      actorType:
+        row.actor_type === "patient_account" ? "patient_account" : "clinic_staff",
+      actorRole: row.actor_role,
+      actorDisplayName: row.actor_display_name,
+      createdAt: row.created_at,
+    })
+  );
+
+  return { ok: true, data: rows };
+}
+
+export async function loadRescheduleAvailableSlots(
+  supabase: SupabaseClient<Database>,
+  params: {
+    clinicId: string;
+    appointmentId: string;
+    startDate: string;
+    endDate: string;
+  }
+): Promise<AppointmentReadResult<RescheduleAvailableSlotItem[]>> {
+  if (!isValidUuid(params.clinicId) || !isValidUuid(params.appointmentId)) {
+    return {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: "Invalid clinic or appointment identifier.",
+    };
+  }
+
+  const { data, error } = await supabase.rpc("get_reschedule_available_slots", {
+    p_clinic_id: params.clinicId,
+    p_appointment_id: params.appointmentId,
+    p_start_date: params.startDate,
+    p_end_date: params.endDate,
+  });
+
+  if (error) {
+    return mapAppointmentReadError(
+      error,
+      "Unable to load available reschedule slots."
+    );
+  }
+
+  const rows = (Array.isArray(data) ? data : []).map(
+    (
+      row: Database["public"]["Functions"]["get_reschedule_available_slots"]["Returns"][number]
+    ): RescheduleAvailableSlotItem => ({
+      slotDate: row.slot_date,
+      slotStartAt: row.slot_start_at,
+      slotEndAt: row.slot_end_at,
+      startLocalTime: row.start_local_time,
+      endLocalTime: row.end_local_time,
+      durationMinutes: row.duration_minutes,
+      scheduleSource: row.schedule_source,
+      scheduleVersion: row.schedule_version,
+      clinicTimezone: row.clinic_timezone,
+      consultationFee: Number(row.consultation_fee),
+      currency: row.currency,
+    })
+  );
+
+  return { ok: true, data: rows };
 }

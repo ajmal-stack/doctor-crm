@@ -295,14 +295,14 @@ export function DashboardShell({
       </Drawer>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3">
             <Button
               type="text"
               icon={<MenuOutlined />}
               onClick={() => setMobileDrawerOpen(true)}
               aria-label="Open navigation menu"
-              className="!inline-flex !h-9 !w-9 items-center justify-center !p-0 !text-slate-700 lg:!hidden"
+              className="!inline-flex !h-9 !w-9 shrink-0 items-center justify-center !p-0 !text-slate-700 lg:!hidden"
             />
             <Button
               type="text"
@@ -310,10 +310,10 @@ export function DashboardShell({
               onClick={() => setCollapsed((prev) => !prev)}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!collapsed}
-              className="!hidden !h-9 !w-9 items-center justify-center !p-0 !text-slate-700 lg:!inline-flex"
+              className="!hidden !h-9 !w-9 shrink-0 items-center justify-center !p-0 !text-slate-700 lg:!inline-flex"
             />
 
-            <div className="hidden min-w-0 sm:block">
+            <div className="hidden min-w-0 flex-1 overflow-hidden sm:block">
               <Breadcrumb
                 items={breadcrumbs.map((segment) => ({
                   title: segment.href ? (

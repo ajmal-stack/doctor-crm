@@ -149,6 +149,14 @@ All channels execute through `private.execute_appointment_booking(...)` under on
    - Verified accessibility (label associations, `Tab` focus indicators, `Escape` drawer/modal dismissal) and regression across Patients, Doctors, Staff, Schedules, and Clinic views after fixing affix-wrapper focus ring/prefix spacing (`globals.css`), fee-change button wrapping (`public-online-booking-view.tsx`), and walk-in doctor select placeholder (`appointment-booking-view.tsx`).
    - Verified `#patient-otp-code` input rendering and `Verify Email Code` validation using an isolated `Send 6-Digit Code` response stub because live inbox OTP delivery remains blocked by external SMTP setup.
 
+---
+
+## 8. Phase 3.6 Patient Self-Service Portal (`/my-appointments`) Extensions
+
+In **Phase 3.6** ([`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md)), verified online patients gained direct lifecycle management alongside their booking confirmation links:
+- **Patient Self-Service Portal (`/my-appointments`):** Unauthenticated visitors see a non-enumerating inline Email OTP login prompt (`shouldCreateUser: false` for `"portal"` mode); verified sessions access **Upcoming Scheduled** and **Past & Cancelled** appointments (`get_my_online_appointments`), view sanitized timelines (`"Clinic Staff"` actor masking via `get_my_online_appointment_events`), reschedule within clinic notice windows and per-appointment limits (`reschedule_my_online_appointment` after `REAUTH_REQUIRED` check), cancel eligible bookings (`cancel_my_online_appointment`), and sign out cleanly (`Cache-Control: private, no-store`).
+- **Dynamic Clinic Policies & Confirmation Controls:** Clinic owners configure self-cancellation/rescheduling toggles, notice cutoffs, and patient reschedule limits via `/dashboard/clinic` (`update_clinic_appointment_policies`), while `/book/[clinicSlug]/confirmation/[appointmentId]` embeds `OnlineConfirmationActions` (`get_my_online_appointment_lifecycle_details_by_slug`) allowing view/cancel even if a patient record was subsequently archived.
+
 ### Explicitly Blocked / Pending Launch Gates (Do NOT Enable `online_booking_launch_enabled = true` Until Cleared)
 1. **External Custom SMTP OTP Inbox Verification (`PENDING`):** Live email delivery of 6-digit passwordless OTP codes to real patient inboxes remains blocked pending Resend custom domain DNS verification (`docs/AUTHENTICATION.md`, `docs/SECURITY.md`).
 2. **Human Verification & Edge WAF Protection (`PENDING`):** Configure Cloudflare Turnstile (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` + Supabase Auth Captcha) and CDN/WAF burst throttling on `/book/*` SSR HTML requests and email OTP triggers before setting `private.platform_feature_flags.online_booking_launch_enabled = true`.

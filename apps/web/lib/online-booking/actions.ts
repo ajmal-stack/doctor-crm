@@ -21,9 +21,25 @@ import {
 } from "@/lib/supabase/rpc-envelope";
 import { createClient } from "@/lib/supabase/server";
 import {
+  type AppointmentMutationResultPayload,
+  type AppointmentMutationSnapshot,
+} from "@/lib/appointments/actions";
+import {
+  type AppointmentChangeReasonCode,
+  validateCancelAppointmentInput,
+  validateRescheduleAppointmentInput,
+} from "@/lib/appointments/validation";
+import {
+  loadMyOnlineAppointmentEvents,
+  loadMyOnlineAppointments,
   loadMyOnlineBookingPatients,
+  loadMyOnlineRescheduleSlots,
   loadPublicDoctorAvailableSlots,
+  type OnlineAppointmentEventItem,
   type OnlineLinkedPatientItem,
+  type OnlinePortalAppointmentsPage,
+  type OnlinePortalCursor,
+  type OnlineRescheduleSlotItem,
   type PublicAvailableSlotItem,
 } from "./data";
 import {
@@ -63,7 +79,8 @@ export interface PatientOtpActionResult<T = undefined> {
 
 export async function sendPatientBookingOtpAction(input: {
   email: string;
-  clinicSlug: string;
+  clinicSlug?: string | null;
+  portalMode?: "booking" | "portal";
   captchaToken?: string | null;
 }): Promise<PatientOtpActionResult<{ email: string }>> {
   const email = normalizeEmail(input.email ?? "");
@@ -76,7 +93,12 @@ export async function sendPatientBookingOtpAction(input: {
     };
   }
 
-  if (!isValidPublicClinicSlug(input.clinicSlug)) {
+  const portalMode = input.portalMode === "portal" ? "portal" : "booking";
+  const cleanSlug =
+    typeof input.clinicSlug === "string"
+      ? input.clinicSlug.trim().toLowerCase()
+      : "";
+  if (portalMode === "booking" && !isValidPublicClinicSlug(cleanSlug)) {
     return {
       ok: false,
       code: "VALIDATION_ERROR",
@@ -93,7 +115,7 @@ export async function sendPatientBookingOtpAction(input: {
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
-      shouldCreateUser: true,
+      shouldCreateUser: portalMode === "booking",
       captchaToken: cleanCaptcha,
     },
   });
@@ -128,6 +150,20 @@ export async function sendPatientBookingOtpAction(input: {
       };
     }
 
+    if (
+      portalMode === "portal" &&
+      (error.code === "otp_disabled" ||
+        error.code === "user_not_found" ||
+        error.message.toLowerCase().includes("signups not allowed"))
+    ) {
+      return {
+        ok: true,
+        message:
+          "If an appointment account matches this email and delivery is available, a 6-digit verification code has been sent.",
+        data: { email },
+      };
+    }
+
     return {
       ok: false,
       code: "FAILED",
@@ -139,7 +175,9 @@ export async function sendPatientBookingOtpAction(input: {
   return {
     ok: true,
     message:
-      "If email delivery is available for your address, a 6-digit verification code has been sent.",
+      portalMode === "portal"
+        ? "If an appointment account matches this email and delivery is available, a 6-digit verification code has been sent."
+        : "If email delivery is available for your address, a 6-digit verification code has been sent.",
     data: { email },
   };
 }
@@ -147,7 +185,7 @@ export async function sendPatientBookingOtpAction(input: {
 export async function verifyPatientBookingOtpAction(input: {
   email: string;
   token: string;
-  clinicSlug: string;
+  clinicSlug?: string | null;
 }): Promise<
   PatientOtpActionResult<{
     userId: string;
@@ -175,8 +213,11 @@ export async function verifyPatientBookingOtpAction(input: {
     };
   }
 
-  const cleanSlug = (input.clinicSlug ?? "").trim().toLowerCase();
-  if (!isValidPublicClinicSlug(cleanSlug)) {
+  const cleanSlug =
+    typeof input.clinicSlug === "string"
+      ? input.clinicSlug.trim().toLowerCase()
+      : "";
+  if (cleanSlug && !isValidPublicClinicSlug(cleanSlug)) {
     return {
       ok: false,
       code: "VALIDATION_ERROR",
@@ -221,7 +262,10 @@ export async function verifyPatientBookingOtpAction(input: {
       ? (enrollData.data as Record<string, unknown>)
       : null;
 
-  revalidatePath(`/book/${cleanSlug}`);
+  if (cleanSlug) {
+    revalidatePath(`/book/${cleanSlug}`);
+  }
+  revalidatePath("/my-appointments");
 
   return {
     ok: true,
@@ -249,6 +293,7 @@ export async function signOutPatientPortalAction(clinicSlug?: string | null) {
   if (clinicSlug && isValidPublicClinicSlug(clinicSlug)) {
     revalidatePath(`/book/${clinicSlug.trim().toLowerCase()}`);
   }
+  revalidatePath("/my-appointments");
   revalidatePath("/", "layout");
 
   return { ok: true };
@@ -300,6 +345,8 @@ export interface OnlineBookingFeeChangedPayload {
   currency: string;
   appointmentDurationMinutes: number;
   scheduleVersion: number;
+  feeChanged?: boolean;
+  durationChanged?: boolean;
 }
 
 export interface CreatedOnlineAppointmentPayload {
@@ -627,5 +674,484 @@ export async function updateClinicOnlineBookingSettingsAction(input: {
   return {
     ok: true,
     message: parsed.message ?? "Clinic online booking settings updated.",
+  };
+}
+
+export type OnlineAppointmentLifecycleActionResult<T = undefined> = {
+  ok: boolean;
+  code?:
+    | "UNAUTHENTICATED"
+    | "REAUTH_REQUIRED"
+    | "FORBIDDEN"
+    | "NOT_FOUND"
+    | "VALIDATION_ERROR"
+    | "POLICY_RESTRICTED"
+    | "POLICY_WINDOW_EXPIRED"
+    | "RESCHEDULE_LIMIT_REACHED"
+    | "ONLINE_BOOKING_DISABLED"
+    | "FEE_CHANGED"
+    | "SLOT_UNAVAILABLE"
+    | "DOCTOR_UNAVAILABLE"
+    | "PATIENT_CONFLICT"
+    | "STALE_WRITE"
+    | "IDEMPOTENCY_CONFLICT"
+    | "INVALID_STATE"
+    | "CONCURRENCY_CONFLICT"
+    | "RATE_LIMITED"
+    | "FAILED";
+  message: string;
+  retryAfterSeconds?: number;
+  fieldErrors?: Record<string, string>;
+  feeChanged?: OnlineBookingFeeChangedPayload;
+  data?: T;
+};
+
+function parseOnlineMutationSnapshot(
+  raw: unknown
+): AppointmentMutationSnapshot | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== "string" || typeof obj.clinic_id !== "string") {
+    return null;
+  }
+  return {
+    id: obj.id,
+    clinicId: obj.clinic_id,
+    appointmentCode: String(obj.appointment_code ?? ""),
+    appointmentEventId:
+      typeof obj.appointment_event_id === "string"
+        ? obj.appointment_event_id
+        : null,
+    eventType:
+      obj.event_type === "cancelled" || obj.event_type === "rescheduled"
+        ? obj.event_type
+        : null,
+    status: String(obj.status ?? "scheduled") as AppointmentStatus,
+    version: Number(obj.version ?? 1),
+    appointmentDate: String(obj.appointment_date ?? ""),
+    startAt: String(obj.start_at ?? ""),
+    endAt: String(obj.end_at ?? ""),
+    appointmentDurationMinutes: Number(obj.appointment_duration_minutes ?? 15),
+    consultationFee: Number(obj.consultation_fee ?? 0),
+    currency: String(obj.currency ?? "INR"),
+    timezone: String(obj.timezone ?? "Asia/Kolkata"),
+    scheduleVersion: Number(obj.schedule_version ?? 1),
+    bookingSource: String(
+      obj.booking_source ?? "online"
+    ) as AppointmentBookingSource,
+    rescheduleCount: Number(obj.reschedule_count ?? 0),
+    patientRescheduleCount: Number(obj.patient_reschedule_count ?? 0),
+    lastRescheduledAt:
+      typeof obj.last_rescheduled_at === "string"
+        ? obj.last_rescheduled_at
+        : null,
+    lastRescheduleReasonCode:
+      typeof obj.last_reschedule_reason_code === "string"
+        ? (obj.last_reschedule_reason_code as AppointmentChangeReasonCode)
+        : null,
+    cancelledAt:
+      typeof obj.cancelled_at === "string" ? obj.cancelled_at : null,
+    cancellationReasonCode:
+      typeof obj.cancellation_reason_code === "string"
+        ? (obj.cancellation_reason_code as AppointmentChangeReasonCode)
+        : null,
+    reasonCode:
+      typeof obj.reason_code === "string"
+        ? (obj.reason_code as AppointmentChangeReasonCode)
+        : null,
+    actorType:
+      obj.actor_type === "patient_account"
+        ? "patient_account"
+        : obj.actor_type === "clinic_staff"
+          ? "clinic_staff"
+          : null,
+  };
+}
+
+function parseOnlineMutationResultPayload(
+  raw: Record<string, unknown>
+): AppointmentMutationResultPayload | null {
+  const top = parseOnlineMutationSnapshot(raw);
+  if (!top) {
+    return null;
+  }
+  return {
+    ...top,
+    idempotentReplay: Boolean(raw.idempotent_replay),
+    supersededByLaterChanges: Boolean(raw.superseded_by_later_changes),
+    replayedMutation: parseOnlineMutationSnapshot(raw.replayed_mutation) ?? top,
+    currentAppointment:
+      parseOnlineMutationSnapshot(raw.current_appointment) ?? top,
+  };
+}
+
+export async function fetchMyOnlineAppointmentsAction(input?: {
+  filterMode?: "upcoming" | "past";
+  limit?: number;
+  cursor?: OnlinePortalCursor | null;
+}): Promise<OnlineAppointmentLifecycleActionResult<OnlinePortalAppointmentsPage>> {
+  const { user, supabase } = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      code: "UNAUTHENTICATED",
+      message: "Verify your email address to view your online appointments.",
+    };
+  }
+
+  const result = await loadMyOnlineAppointments(supabase, {
+    filterMode: input?.filterMode,
+    limit: input?.limit,
+    cursor: input?.cursor,
+  });
+
+  if (!result.ok) {
+    return {
+      ok: false,
+      code: result.code,
+      message: result.message,
+      retryAfterSeconds: result.retryAfterSeconds,
+    };
+  }
+
+  return {
+    ok: true,
+    message: "Online appointments loaded.",
+    data: result.data,
+  };
+}
+
+export async function fetchMyOnlineAppointmentEventsAction(input: {
+  clinicId: string;
+  appointmentId: string;
+}): Promise<OnlineAppointmentLifecycleActionResult<OnlineAppointmentEventItem[]>> {
+  const { user, supabase } = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      code: "UNAUTHENTICATED",
+      message: "Verify your email session to view appointment history.",
+    };
+  }
+
+  const result = await loadMyOnlineAppointmentEvents(
+    supabase,
+    input.clinicId,
+    input.appointmentId
+  );
+
+  if (!result.ok) {
+    return {
+      ok: false,
+      code: result.code,
+      message: result.message,
+      retryAfterSeconds: result.retryAfterSeconds,
+    };
+  }
+
+  return {
+    ok: true,
+    message: "Appointment history loaded.",
+    data: result.data,
+  };
+}
+
+export async function fetchMyOnlineRescheduleSlotsAction(input: {
+  clinicId: string;
+  appointmentId: string;
+  startDate: string;
+  endDate: string;
+}): Promise<OnlineAppointmentLifecycleActionResult<OnlineRescheduleSlotItem[]>> {
+  const { user, supabase } = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      code: "UNAUTHENTICATED",
+      message: "Verify your email session to view available slots.",
+    };
+  }
+
+  const result = await loadMyOnlineRescheduleSlots(supabase, {
+    clinicId: input.clinicId,
+    appointmentId: input.appointmentId,
+    startDate: input.startDate,
+    endDate: input.endDate,
+  });
+
+  if (!result.ok) {
+    return {
+      ok: false,
+      code: result.code,
+      message: result.message,
+      retryAfterSeconds: result.retryAfterSeconds,
+    };
+  }
+
+  return {
+    ok: true,
+    message: "Available slots loaded.",
+    data: result.data,
+  };
+}
+
+export async function cancelMyOnlineAppointmentAction(input: {
+  clinicId: string;
+  clinicSlug?: string | null;
+  appointmentId: string;
+  reasonCode: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+}): Promise<
+  OnlineAppointmentLifecycleActionResult<AppointmentMutationResultPayload>
+> {
+  const { user, supabase } = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      code: "REAUTH_REQUIRED",
+      message: "Verify a fresh 6-digit email code before cancelling online.",
+    };
+  }
+
+  const validated = validateCancelAppointmentInput(input, {
+    patientSelfServiceOnly: true,
+  });
+  if (!validated.ok) {
+    return {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: validated.message,
+      fieldErrors: validated.fieldErrors,
+    };
+  }
+
+  const { data, error } = await supabase.rpc("cancel_my_online_appointment", {
+    p_clinic_id: validated.data.clinicId,
+    p_appointment_id: validated.data.appointmentId,
+    p_reason_code: validated.data.reasonCode,
+    p_expected_version: validated.data.expectedVersion,
+    p_idempotency_key: validated.data.idempotencyKey,
+  });
+
+  const parsed = parseRpcEnvelope<Record<string, unknown>>(data, error);
+  if (!parsed.ok) {
+    if (isRateLimitedError(parsed)) {
+      const wait =
+        typeof parsed.retryAfterSeconds === "number"
+          ? ` Retry after ${parsed.retryAfterSeconds}s.`
+          : "";
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        message: `${parsed.message ?? "Too many cancellation attempts."}${wait}`.trim(),
+        retryAfterSeconds: parsed.retryAfterSeconds,
+      };
+    }
+
+    return {
+      ok: false,
+      code:
+        parsed.code === "REAUTH_REQUIRED"
+          ? "REAUTH_REQUIRED"
+          : parsed.code === "POLICY_RESTRICTED"
+            ? "POLICY_RESTRICTED"
+            : parsed.code === "POLICY_WINDOW_EXPIRED"
+              ? "POLICY_WINDOW_EXPIRED"
+              : parsed.code === "STALE_WRITE"
+                ? "STALE_WRITE"
+                : parsed.code === "IDEMPOTENCY_CONFLICT"
+                  ? "IDEMPOTENCY_CONFLICT"
+                  : parsed.code === "INVALID_STATE"
+                    ? "INVALID_STATE"
+                    : parsed.code === "NOT_FOUND"
+                      ? "NOT_FOUND"
+                      : parsed.code === "FORBIDDEN"
+                        ? "FORBIDDEN"
+                        : parsed.code === "CONCURRENCY_CONFLICT"
+                          ? "CONCURRENCY_CONFLICT"
+                          : parsed.code === "VALIDATION_ERROR"
+                            ? "VALIDATION_ERROR"
+                            : "FAILED",
+      message: parsed.message ?? "Unable to cancel your appointment.",
+    };
+  }
+
+  const payload = parseOnlineMutationResultPayload(parsed.data);
+  if (!payload) {
+    return {
+      ok: false,
+      code: "FAILED",
+      message: "Cancellation returned an unexpected response.",
+    };
+  }
+
+  revalidatePath("/my-appointments");
+  revalidatePath("/dashboard/appointments");
+  revalidatePath(`/dashboard/appointments/${payload.id}`);
+  if (input.clinicSlug && isValidPublicClinicSlug(input.clinicSlug)) {
+    const cleanSlug = input.clinicSlug.trim().toLowerCase();
+    revalidatePath(`/book/${cleanSlug}`);
+    revalidatePath(`/book/${cleanSlug}/confirmation/${payload.id}`);
+  }
+
+  return {
+    ok: true,
+    message: parsed.message ?? "Appointment cancelled successfully.",
+    data: payload,
+  };
+}
+
+export async function rescheduleMyOnlineAppointmentAction(input: {
+  clinicId: string;
+  clinicSlug?: string | null;
+  appointmentId: string;
+  newStartAt: string;
+  expectedScheduleVersion: number;
+  expectedConsultationFee: number;
+  expectedDurationMinutes: number;
+  reasonCode: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+}): Promise<
+  OnlineAppointmentLifecycleActionResult<AppointmentMutationResultPayload>
+> {
+  const { user, supabase } = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      code: "REAUTH_REQUIRED",
+      message: "Verify a fresh 6-digit email code before rescheduling online.",
+    };
+  }
+
+  const validated = validateRescheduleAppointmentInput(input, {
+    patientSelfServiceOnly: true,
+  });
+  if (!validated.ok) {
+    return {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: validated.message,
+      fieldErrors: validated.fieldErrors,
+    };
+  }
+
+  const { data, error } = await supabase.rpc(
+    "reschedule_my_online_appointment",
+    {
+      p_clinic_id: validated.data.clinicId,
+      p_appointment_id: validated.data.appointmentId,
+      p_new_start_at: validated.data.newStartAt,
+      p_expected_schedule_version: validated.data.expectedScheduleVersion,
+      p_expected_consultation_fee: validated.data.expectedConsultationFee,
+      p_expected_duration_minutes: validated.data.expectedDurationMinutes,
+      p_reason_code: validated.data.reasonCode,
+      p_expected_version: validated.data.expectedVersion,
+      p_idempotency_key: validated.data.idempotencyKey,
+    }
+  );
+
+  const parsed = parseRpcEnvelope<Record<string, unknown>>(data, error);
+  if (!parsed.ok) {
+    if (isRateLimitedError(parsed)) {
+      const wait =
+        typeof parsed.retryAfterSeconds === "number"
+          ? ` Retry after ${parsed.retryAfterSeconds}s.`
+          : "";
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        message: `${parsed.message ?? "Too many reschedule attempts."}${wait}`.trim(),
+        retryAfterSeconds: parsed.retryAfterSeconds,
+      };
+    }
+
+    let feeChanged: OnlineBookingFeeChangedPayload | undefined;
+    if (
+      parsed.code === "FEE_CHANGED" &&
+      parsed.data &&
+      typeof parsed.data === "object" &&
+      !Array.isArray(parsed.data)
+    ) {
+      const f = parsed.data as Record<string, unknown>;
+      feeChanged = {
+        currentFee: Number(f.current_fee),
+        currency: String(f.currency ?? "INR"),
+        appointmentDurationMinutes: Number(f.appointment_duration_minutes),
+        scheduleVersion: Number(f.schedule_version),
+        feeChanged:
+          typeof f.fee_changed === "boolean" ? f.fee_changed : undefined,
+        durationChanged:
+          typeof f.duration_changed === "boolean"
+            ? f.duration_changed
+            : undefined,
+      };
+    }
+
+    return {
+      ok: false,
+      code:
+        parsed.code === "REAUTH_REQUIRED"
+          ? "REAUTH_REQUIRED"
+          : parsed.code === "POLICY_RESTRICTED"
+            ? "POLICY_RESTRICTED"
+            : parsed.code === "POLICY_WINDOW_EXPIRED"
+              ? "POLICY_WINDOW_EXPIRED"
+              : parsed.code === "RESCHEDULE_LIMIT_REACHED"
+                ? "RESCHEDULE_LIMIT_REACHED"
+                : parsed.code === "ONLINE_BOOKING_DISABLED"
+                  ? "ONLINE_BOOKING_DISABLED"
+                  : parsed.code === "FEE_CHANGED"
+                    ? "FEE_CHANGED"
+                    : parsed.code === "SLOT_UNAVAILABLE"
+                      ? "SLOT_UNAVAILABLE"
+                      : parsed.code === "DOCTOR_UNAVAILABLE"
+                        ? "DOCTOR_UNAVAILABLE"
+                        : parsed.code === "PATIENT_CONFLICT"
+                          ? "PATIENT_CONFLICT"
+                          : parsed.code === "STALE_WRITE"
+                            ? "STALE_WRITE"
+                            : parsed.code === "IDEMPOTENCY_CONFLICT"
+                              ? "IDEMPOTENCY_CONFLICT"
+                              : parsed.code === "INVALID_STATE"
+                                ? "INVALID_STATE"
+                                : parsed.code === "NOT_FOUND"
+                                  ? "NOT_FOUND"
+                                  : parsed.code === "FORBIDDEN"
+                                    ? "FORBIDDEN"
+                                    : parsed.code === "CONCURRENCY_CONFLICT"
+                                      ? "CONCURRENCY_CONFLICT"
+                                      : parsed.code === "VALIDATION_ERROR"
+                                        ? "VALIDATION_ERROR"
+                                        : "FAILED",
+      message: parsed.message ?? "Unable to reschedule your appointment.",
+      feeChanged,
+    };
+  }
+
+  const payload = parseOnlineMutationResultPayload(parsed.data);
+  if (!payload) {
+    return {
+      ok: false,
+      code: "FAILED",
+      message: "Reschedule returned an unexpected response.",
+    };
+  }
+
+  revalidatePath("/my-appointments");
+  revalidatePath("/dashboard/appointments");
+  revalidatePath(`/dashboard/appointments/${payload.id}`);
+  if (input.clinicSlug && isValidPublicClinicSlug(input.clinicSlug)) {
+    const cleanSlug = input.clinicSlug.trim().toLowerCase();
+    revalidatePath(`/book/${cleanSlug}`);
+    revalidatePath(`/book/${cleanSlug}/confirmation/${payload.id}`);
+  }
+
+  return {
+    ok: true,
+    message: parsed.message ?? "Appointment rescheduled successfully.",
+    data: payload,
   };
 }

@@ -1,14 +1,23 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeftOutlined,
   CalendarOutlined,
+  CloseCircleOutlined,
+  HistoryOutlined,
   MedicineBoxOutlined,
+  SwapOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { Alert, Button, Descriptions, Tag } from "antd";
+import {
+  AppointmentCancelModal,
+  AppointmentRescheduleModal,
+} from "@/components/appointments/appointment-lifecycle-modals";
+import { AppointmentLifecycleTimeline } from "@/components/appointments/appointment-lifecycle-timeline";
 import {
   PageHeader,
   SectionCard,
@@ -16,11 +25,16 @@ import {
   StatusBadge,
   type SemanticTone,
 } from "@/components/dashboard/ui-primitives";
-import type { AppointmentDetailRecord } from "@/lib/appointments/data";
+import type { AppointmentMutationResultPayload } from "@/lib/appointments/actions";
+import type {
+  AppointmentDetailRecord,
+  AppointmentHistoryEventItem,
+} from "@/lib/appointments/data";
 import {
   formatClinicDateLabel,
   formatClinicTimeRange,
   formatCurrencyAmount,
+  getAppointmentChangeReasonLabel,
 } from "@/lib/appointments/validation";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
@@ -70,22 +84,105 @@ export function AppointmentDetailView({
   clinicName,
   currentRole,
   appointment,
+  clinicToday,
+  maxAdvanceDays = 90,
+  initialHistory = [],
+  historyError = null,
 }: {
   clinicId: string;
   clinicName: string;
   currentRole: ClinicRole;
   appointment: AppointmentDetailRecord;
+  clinicToday: string;
+  maxAdvanceDays?: number;
+  initialHistory?: AppointmentHistoryEventItem[];
+  historyError?: string | null;
 }) {
+  const router = useRouter();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const [mutationNotice, setMutationNotice] = useState<{
+    type: "success" | "warning";
+    title: string;
+    description: string;
+  } | null>(null);
+
   const canViewContact = hasClinicPermission(
     currentRole,
     "appointments.contact.view"
   );
   const canViewPatients = hasClinicPermission(currentRole, "patients.view");
   const canViewDoctors = hasClinicPermission(currentRole, "doctors.view");
+  const canCancel = hasClinicPermission(currentRole, "appointments.cancel");
+  const canReschedule = hasClinicPermission(
+    currentRole,
+    "appointments.reschedule"
+  );
+  const canViewHistory = hasClinicPermission(
+    currentRole,
+    "appointments.history.view"
+  );
 
   const isDoctorRestricted =
     appointment.doctorStatus !== "active" ||
     appointment.doctorMemberStatus !== "active";
+
+  const hasAppointmentStarted =
+    new Date(appointment.startAt).getTime() <= nowMs;
+  const isScheduled = appointment.status === "scheduled";
+  const canSubmitCancel = canCancel && isScheduled && !hasAppointmentStarted;
+  const canSubmitReschedule =
+    canReschedule &&
+    isScheduled &&
+    !hasAppointmentStarted &&
+    appointment.patientStatus === "active" &&
+    !isDoctorRestricted &&
+    appointment.rescheduleCount < 100;
+
+  const rescheduleBlockHint = !isScheduled
+    ? null
+    : hasAppointmentStarted
+      ? "Consultation start time has already passed."
+      : appointment.patientStatus !== "active"
+        ? "Patient record is archived and cannot be rescheduled."
+        : isDoctorRestricted
+          ? "Doctor practice or clinic membership is currently inactive."
+          : appointment.rescheduleCount >= 100
+            ? "Maximum appointment reschedule count reached."
+            : null;
+
+  const handleLifecycleSuccess = (
+    actionLabel: "rescheduled" | "cancelled",
+    result: AppointmentMutationResultPayload
+  ) => {
+    if (result.supersededByLaterChanges) {
+      setMutationNotice({
+        type: "warning",
+        title: "Appointment has changed since this request was first processed",
+        description:
+          "Your retry matched an earlier update, and a newer update already exists. Showing the latest appointment details.",
+      });
+    } else {
+      setMutationNotice({
+        type: "success",
+        title:
+          actionLabel === "rescheduled"
+            ? `Appointment ${appointment.appointmentCode} rescheduled`
+            : `Appointment ${appointment.appointmentCode} cancelled`,
+        description:
+          actionLabel === "rescheduled"
+            ? `Updated to ${formatClinicDateLabel(result.appointmentDate, result.timezone)} · ${formatClinicTimeRange(result.startAt, result.endAt, result.timezone)}.`
+            : "This time slot has been released and recorded in the appointment lifecycle timeline.",
+      });
+    }
+    router.refresh();
+  };
 
   return (
     <div className="space-y-6">
@@ -93,17 +190,93 @@ export function AppointmentDetailView({
         title={`Appointment ${appointment.appointmentCode}`}
         subtitle={`${formatClinicDateLabel(appointment.appointmentDate, appointment.timezone)} · ${formatClinicTimeRange(appointment.startAt, appointment.endAt, appointment.timezone)} (${clinicName})`}
         badge={
-          <StatusBadge
-            label={getAppointmentStatusLabel(appointment.status)}
-            tone={getStatusTone(appointment.status)}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              label={getAppointmentStatusLabel(appointment.status)}
+              tone={getStatusTone(appointment.status)}
+            />
+            {appointment.rescheduleCount > 0 ? (
+              <Tag color="purple" className="m-0">
+                Rescheduled {appointment.rescheduleCount}x
+              </Tag>
+            ) : null}
+          </div>
         }
         actions={
-          <Link href={buildDashboardHref("/dashboard/appointments", clinicId)}>
-            <Button icon={<ArrowLeftOutlined />}>Back to Appointments</Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={buildDashboardHref("/dashboard/appointments", clinicId)}>
+              <Button icon={<ArrowLeftOutlined />}>Back to Appointments</Button>
+            </Link>
+            {canReschedule && isScheduled ? (
+              <Button
+                icon={<SwapOutlined />}
+                disabled={!canSubmitReschedule}
+                title={rescheduleBlockHint ?? undefined}
+                onClick={() => setRescheduleOpen(true)}
+              >
+                Reschedule
+              </Button>
+            ) : null}
+            {canCancel && isScheduled ? (
+              <Button
+                danger
+                icon={<CloseCircleOutlined />}
+                disabled={!canSubmitCancel}
+                title={
+                  hasAppointmentStarted
+                    ? "Consultation start time has already passed."
+                    : undefined
+                }
+                onClick={() => setCancelOpen(true)}
+              >
+                Cancel Appointment
+              </Button>
+            ) : null}
+          </div>
         }
       />
+
+      {mutationNotice ? (
+        <Alert
+          type={mutationNotice.type}
+          showIcon
+          closable
+          onClose={() => setMutationNotice(null)}
+          className="rounded-lg"
+          title={mutationNotice.title}
+          description={mutationNotice.description}
+        />
+      ) : null}
+
+      {appointment.status === "cancelled" ? (
+        <Alert
+          type="error"
+          showIcon
+          className="rounded-lg"
+          title="Appointment Cancelled"
+          description={`Reason: ${getAppointmentChangeReasonLabel(appointment.cancellationReasonCode)}${
+            appointment.cancelledAt
+              ? ` · Cancelled on ${formatTimestamp(appointment.cancelledAt, appointment.timezone)}`
+              : ""
+          }${
+            appointment.cancelledByActorType === "patient_account"
+              ? " by Online Patient Self-Service"
+              : appointment.cancelledByName
+                ? ` by ${appointment.cancelledByName}`
+                : ""
+          }.`}
+        />
+      ) : null}
+
+      {isScheduled && rescheduleBlockHint && canReschedule ? (
+        <Alert
+          type="info"
+          showIcon
+          className="rounded-lg"
+          title="Rescheduling Unavailable"
+          description={rescheduleBlockHint}
+        />
+      ) : null}
 
       {!canViewContact ? (
         <SecurityNoticeBanner
@@ -135,8 +308,8 @@ export function AppointmentDetailView({
 
       <div className="grid gap-6 lg:grid-cols-2">
         <SectionCard
-          title="Booked Snapshot & Schedule Metadata"
-          description="Immutable fee, duration, and schedule revision captured atomically when booked."
+          title="Appointment Snapshot & Lifecycle Metadata"
+          description="Current booked slot details and lifecycle counters. Earlier slot, fee, and duration changes remain recorded below."
           extra={<CalendarOutlined className="text-teal-700" />}
         >
           <Descriptions column={1} size="small" bordered>
@@ -198,6 +371,36 @@ export function AppointmentDetailView({
                 : appointment.createdByName ?? "Authorized clinic staff"}{" "}
               · {formatTimestamp(appointment.createdAt, appointment.timezone)}
             </Descriptions.Item>
+            <Descriptions.Item label="Reschedule Count">
+              {appointment.rescheduleCount} total ({appointment.patientRescheduleCount}{" "}
+              patient self-service)
+            </Descriptions.Item>
+            {appointment.lastRescheduledAt ? (
+              <Descriptions.Item label="Last Rescheduled">
+                {formatTimestamp(appointment.lastRescheduledAt, appointment.timezone)}
+                {appointment.lastRescheduledByActorType === "patient_account"
+                  ? " · Patient self-service"
+                  : appointment.lastRescheduledByName
+                    ? ` · ${appointment.lastRescheduledByName}`
+                    : ""}
+                {appointment.lastRescheduleReasonCode
+                  ? ` (${getAppointmentChangeReasonLabel(appointment.lastRescheduleReasonCode)})`
+                  : ""}
+              </Descriptions.Item>
+            ) : null}
+            {appointment.cancelledAt ? (
+              <Descriptions.Item label="Cancellation Record">
+                {formatTimestamp(appointment.cancelledAt, appointment.timezone)}
+                {appointment.cancelledByActorType === "patient_account"
+                  ? " · Patient self-service"
+                  : appointment.cancelledByName
+                    ? ` · ${appointment.cancelledByName}`
+                    : ""}
+                {appointment.cancellationReasonCode
+                  ? ` (${getAppointmentChangeReasonLabel(appointment.cancellationReasonCode)})`
+                  : ""}
+              </Descriptions.Item>
+            ) : null}
           </Descriptions>
         </SectionCard>
 
@@ -315,13 +518,89 @@ export function AppointmentDetailView({
         </div>
       </div>
 
+      {canViewHistory ? (
+        <SectionCard
+          title="Appointment Lifecycle History"
+          description="Append-only timeline capturing booking, rescheduling, and cancellation snapshots."
+          extra={<HistoryOutlined className="text-teal-700" />}
+        >
+          {historyError ? (
+            <Alert
+              type="warning"
+              showIcon
+              className="rounded-lg"
+              title="Unable to load lifecycle history"
+              description={historyError}
+            />
+          ) : (
+            <AppointmentLifecycleTimeline events={initialHistory} showStaffRole />
+          )}
+        </SectionCard>
+      ) : null}
+
       <Alert
         type="info"
         showIcon
         className="rounded-lg"
-        title="Staff Booking Scope (Phase 3.4)"
-        description="Appointment status updates, check-ins, cancellations, rescheduling, and visit notes will become available in upcoming Phase 3.5–3.7 clinical workflows."
+        title="Clinical Lifecycle Scope (Phase 3.6)"
+        description="Scheduled appointments may be cancelled or rescheduled before consultation start in accordance with clinic RBAC policies. Check-in, visit completion, no-show tracking, and consultation records belong to upcoming Phase 3.7+ workflows."
       />
+
+      {canCancel ? (
+        <AppointmentCancelModal
+          open={cancelOpen}
+          onClose={() => setCancelOpen(false)}
+          mode="staff"
+          clinicId={clinicId}
+          appointment={{
+            id: appointment.id,
+            appointmentCode: appointment.appointmentCode,
+            patientFullName: appointment.patientFullName,
+            doctorProfessionalName: appointment.doctorProfessionalName,
+            appointmentDate: appointment.appointmentDate,
+            startAt: appointment.startAt,
+            endAt: appointment.endAt,
+            appointmentDurationMinutes: appointment.appointmentDurationMinutes,
+            consultationFee: appointment.consultationFee,
+            currency: appointment.currency,
+            timezone: appointment.timezone,
+            scheduleVersion: appointment.scheduleVersion,
+            version: appointment.version,
+            rescheduleCount: appointment.rescheduleCount,
+            patientRescheduleCount: appointment.patientRescheduleCount,
+          }}
+          onSuccess={(result) => handleLifecycleSuccess("cancelled", result)}
+        />
+      ) : null}
+
+      {canReschedule ? (
+        <AppointmentRescheduleModal
+          open={rescheduleOpen}
+          onClose={() => setRescheduleOpen(false)}
+          mode="staff"
+          clinicId={clinicId}
+          clinicToday={clinicToday}
+          maxAdvanceDays={maxAdvanceDays}
+          appointment={{
+            id: appointment.id,
+            appointmentCode: appointment.appointmentCode,
+            patientFullName: appointment.patientFullName,
+            doctorProfessionalName: appointment.doctorProfessionalName,
+            appointmentDate: appointment.appointmentDate,
+            startAt: appointment.startAt,
+            endAt: appointment.endAt,
+            appointmentDurationMinutes: appointment.appointmentDurationMinutes,
+            consultationFee: appointment.consultationFee,
+            currency: appointment.currency,
+            timezone: appointment.timezone,
+            scheduleVersion: appointment.scheduleVersion,
+            version: appointment.version,
+            rescheduleCount: appointment.rescheduleCount,
+            patientRescheduleCount: appointment.patientRescheduleCount,
+          }}
+          onSuccess={(result) => handleLifecycleSuccess("rescheduled", result)}
+        />
+      ) : null}
     </div>
   );
 }

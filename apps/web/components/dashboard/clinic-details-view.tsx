@@ -8,6 +8,7 @@ import type { ClinicSummary } from "@/lib/auth/clinic-context";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
 import { type ClinicRole, getClinicRoleLabel } from "@/lib/rbac/permissions";
+import { ClinicAppointmentPoliciesCard } from "./clinic-appointment-policies-card";
 import {
   ClinicOnlineBookingSettingsCard,
 } from "./clinic-online-booking-settings-card";
@@ -149,12 +150,15 @@ export function ClinicDetailsView({
       </div>
 
       {role === "owner" ? (
-        <ClinicOnlineBookingSettingsCard
-          clinicId={clinic.id}
-          clinicSlug={clinic.slug}
-          settings={settings}
-          globalLaunchEnabled={globalLaunchEnabled}
-        />
+        <div className="space-y-6">
+          <ClinicOnlineBookingSettingsCard
+            clinicId={clinic.id}
+            clinicSlug={clinic.slug}
+            settings={settings}
+            globalLaunchEnabled={globalLaunchEnabled}
+          />
+          <ClinicAppointmentPoliciesCard clinicId={clinic.id} settings={settings} />
+        </div>
       ) : null}
     </div>
   );

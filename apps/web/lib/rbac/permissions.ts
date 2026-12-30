@@ -52,6 +52,9 @@ export const CLINIC_PERMISSIONS = [
   "appointments.view",
   "appointments.view_own",
   "appointments.create",
+  "appointments.cancel",
+  "appointments.reschedule",
+  "appointments.history.view",
   "appointments.contact.view",
   "patients.view",
   "patients.contact.view",
@@ -108,6 +111,9 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "doctors.status.update",
     "appointments.view",
     "appointments.create",
+    "appointments.cancel",
+    "appointments.reschedule",
+    "appointments.history.view",
     "appointments.contact.view",
     "patients.view",
     "patients.contact.view",
@@ -132,6 +138,9 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "doctors.history.view",
     "appointments.view",
     "appointments.create",
+    "appointments.cancel",
+    "appointments.reschedule",
+    "appointments.history.view",
     "appointments.contact.view",
     "patients.view",
     "patients.contact.view",
@@ -153,6 +162,7 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "doctor_profile.create_self",
     "doctor_profile.edit_own",
     "appointments.view_own",
+    "appointments.history.view",
     "patients.view",
     "clinical_records.access",
     "schedules.view",
@@ -165,6 +175,9 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "doctors.view",
     "appointments.view",
     "appointments.create",
+    "appointments.cancel",
+    "appointments.reschedule",
+    "appointments.history.view",
     "appointments.contact.view",
     "patients.view",
     "patients.contact.view",
@@ -222,6 +235,13 @@ export function isInvitableClinicRole(
   return (
     typeof value === "string" &&
     (INVITABLE_CLINIC_ROLES as readonly string[]).includes(value)
+  );
+}
+
+export function isValidClinicRole(value: unknown): value is ClinicRole {
+  return (
+    typeof value === "string" &&
+    (CLINIC_ROLES as readonly string[]).includes(value)
   );
 }
 
@@ -314,6 +334,29 @@ export function getPatientContactRelationLabel(
       return "Other";
     default:
       return "Not specified";
+  }
+}
+
+export function getPatientAccountLinkRelationLabel(
+  relation: PatientAccountLinkRelation | null | undefined
+): string {
+  switch (relation) {
+    case "self":
+      return "Self";
+    case "parent":
+      return "Parent";
+    case "spouse":
+      return "Spouse";
+    case "child":
+      return "Child";
+    case "sibling":
+      return "Sibling";
+    case "guardian":
+      return "Guardian";
+    case "other":
+      return "Other dependent";
+    default:
+      return "Self";
   }
 }
 
