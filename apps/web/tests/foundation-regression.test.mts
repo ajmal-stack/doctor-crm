@@ -98,10 +98,25 @@ import {
   hasAnyClinicPermission,
   hasClinicPermission,
   hasPlatformPermission,
+  hasPractitionerClinicalCapability,
   isInvitableClinicRole,
   isPractitionerEligibleRole,
   PLATFORM_PERMISSIONS,
 } from "@/lib/rbac/permissions";
+import {
+  CLINICAL_BLOOD_GROUPS,
+  CLINICAL_MEDICATION_ROUTES,
+  computeBmiPreview,
+  evaluateClinicalFeatureVisibility,
+  getAmendmentCorrectionTypeLabel,
+  getAmendmentSectionLabel,
+  resolveVisitMutationIdempotencyKey,
+  validateAmendVisitInput,
+  validateFinalizeVisitInput,
+  validateSaveVisitVitalsInput,
+  validateStartPatientVisitInput,
+  validateUpdateVisitDraftInput,
+} from "@/lib/visits/validation";
 import {
   isRateLimitedError,
   parseRpcEnvelope,
@@ -1737,5 +1752,400 @@ describe("Phase 3.6 appointment lifecycle validation & RBAC parity", () => {
       },
     });
     assert.notEqual(changedSlotAfterAmbiguousDrop.key, first.key);
+  });
+});
+
+describe("Phase 3.7 clinical consultation validation, vitals, Rx & RBAC", () => {
+  const clinicId = "11111111-1111-4111-8111-111111111111";
+  const visitId = "22222222-2222-4222-8222-222222222222";
+  const appointmentId = "33333333-3333-4333-8333-333333333333";
+  const idemId = "44444444-4444-4444-8444-444444444444";
+
+  it("enforces practitioner association for clinical capabilities and blocks non-clinical roles", () => {
+    assert.equal(hasPractitionerClinicalCapability("doctor", true, "visits.start"), true);
+    assert.equal(hasPractitionerClinicalCapability("owner", true, "visits.finalize"), true);
+    assert.equal(hasPractitionerClinicalCapability("owner", true, "visits.amend"), true);
+
+    // Owner without active clinic_doctors association has zero clinical capability
+    assert.equal(hasPractitionerClinicalCapability("owner", false, "visits.start"), false);
+    assert.equal(hasPractitionerClinicalCapability("owner", false, "visits.view_care_history"), false);
+
+    // Receptionist, manager, and suspended practitioners receive zero clinical access
+    assert.equal(hasPractitionerClinicalCapability("receptionist", true, "visits.vitals.record"), false);
+    assert.equal(hasPractitionerClinicalCapability("receptionist", false, "visits.vitals.record"), false);
+    assert.equal(hasPractitionerClinicalCapability("manager", false, "visits.view_care_history"), false);
+    assert.equal(hasPractitionerClinicalCapability("doctor", false, "visits.start"), false);
+    assert.equal((PLATFORM_PERMISSIONS as readonly string[]).includes("visits.view_care_history"), false);
+  });
+
+  it("validates consultation start and finalization inputs", () => {
+    assert.equal(
+      validateStartPatientVisitInput({
+        clinicId,
+        appointmentId,
+        expectedAppointmentVersion: 1,
+        idempotencyKey: idemId,
+      }).ok,
+      true
+    );
+
+    assert.equal(
+      validateStartPatientVisitInput({
+        clinicId,
+        appointmentId,
+        expectedAppointmentVersion: 0,
+        idempotencyKey: idemId,
+      }).ok,
+      false
+    );
+
+    assert.equal(
+      validateFinalizeVisitInput({
+        clinicId,
+        visitId,
+        expectedVisitVersion: 1,
+        expectedAppointmentVersion: 2,
+        confirmFinalize: false,
+        idempotencyKey: idemId,
+      }).ok,
+      false
+    );
+
+    assert.equal(
+      validateFinalizeVisitInput({
+        clinicId,
+        visitId,
+        expectedVisitVersion: 1,
+        expectedAppointmentVersion: 1,
+        confirmFinalize: true,
+        idempotencyKey: idemId,
+      }).ok,
+      false
+    );
+
+    assert.equal(
+      validateFinalizeVisitInput({
+        clinicId,
+        visitId,
+        expectedVisitVersion: 2,
+        expectedAppointmentVersion: 2,
+        confirmFinalize: true,
+        idempotencyKey: idemId,
+      }).ok,
+      true
+    );
+  });
+
+  it("validates wide vital sign plausibility bounds, BP ordering, BMI, and void reasons", () => {
+    // Accepts severely abnormal yet plausible measurements (hypertensive crisis, high fever)
+    const abnormalOk = validateSaveVisitVitalsInput({
+      clinicId,
+      visitId,
+      expectedVersion: 1,
+      idempotencyKey: idemId,
+      mode: "record",
+      bpSystolicMmhg: 220,
+      bpDiastolicMmhg: 130,
+      pulseBpm: 145,
+      temperatureC: 40.6,
+      spo2Pct: 86,
+      weightKg: 70,
+      heightCm: 175,
+    });
+    assert.equal(abnormalOk.ok, true);
+    assert.equal(computeBmiPreview(70, 175), 22.86);
+
+    // Rejects diastolic >= systolic or impossible values
+    const invertedBp = validateSaveVisitVitalsInput({
+      clinicId,
+      visitId,
+      expectedVersion: 1,
+      idempotencyKey: idemId,
+      mode: "record",
+      bpSystolicMmhg: 110,
+      bpDiastolicMmhg: 120,
+    });
+    assert.equal(invertedBp.ok, false);
+
+    const badTemp = validateSaveVisitVitalsInput({
+      clinicId,
+      visitId,
+      expectedVersion: 1,
+      idempotencyKey: idemId,
+      mode: "record",
+      temperatureC: 55.2,
+    });
+    assert.equal(badTemp.ok, false);
+
+    const emptyVitals = validateSaveVisitVitalsInput({
+      clinicId,
+      visitId,
+      expectedVersion: 1,
+      idempotencyKey: idemId,
+      mode: "record",
+    });
+    assert.equal(emptyVitals.ok, false);
+
+    const validVoid = validateSaveVisitVitalsInput({
+      clinicId,
+      visitId,
+      expectedVersion: 2,
+      idempotencyKey: idemId,
+      mode: "void",
+      voidVitalId: appointmentId,
+      voidReason: "Incorrect patient cuff size used",
+    });
+    assert.equal(validVoid.ok, true);
+  });
+
+  it("validates consultation draft sections, single primary diagnosis, Rx routes & follow-up date", () => {
+    assert.ok(CLINICAL_BLOOD_GROUPS.includes("O+"));
+    assert.ok(CLINICAL_MEDICATION_ROUTES.includes("oral"));
+
+    const validDraft = validateUpdateVisitDraftInput({
+      clinicId,
+      visitId,
+      expectedVersion: 1,
+      idempotencyKey: idemId,
+      visitDate: "2026-12-31",
+      chiefComplaints: "Persistent dry cough for 4 days",
+      confirmedAllergies: "NKDA",
+      bloodGroup: "O+",
+      recommendedFollowUpDate: "2027-01-05",
+      diagnoses: [
+        {
+          diagnosisType: "primary",
+          certainty: "provisional",
+          diagnosisText: "Acute viral bronchitis",
+        },
+        {
+          diagnosisType: "secondary",
+          certainty: "confirmed",
+          diagnosisText: "Essential hypertension",
+        },
+      ],
+      prescriptionItems: [
+        {
+          medicineName: "Paracetamol",
+          strength: "500 mg",
+          dosage: "1 tablet",
+          route: "oral",
+          frequency: "SOS fever",
+          durationText: "3 days",
+          durationDays: 3,
+          quantityText: "6 tablets",
+        },
+      ],
+      investigations: [
+        {
+          category: "laboratory",
+          testName: "Complete Blood Count (CBC)",
+          urgency: "routine",
+        },
+      ],
+    });
+    assert.equal(validDraft.ok, true);
+
+    // Rejects two primary diagnoses
+    const twoPrimary = validateUpdateVisitDraftInput({
+      clinicId,
+      visitId,
+      expectedVersion: 1,
+      idempotencyKey: idemId,
+      diagnoses: [
+        {
+          diagnosisType: "primary",
+          certainty: "provisional",
+          diagnosisText: "Condition A",
+        },
+        {
+          diagnosisType: "primary",
+          certainty: "confirmed",
+          diagnosisText: "Condition B",
+        },
+      ],
+      prescriptionItems: [],
+      investigations: [],
+    });
+    assert.equal(twoPrimary.ok, false);
+
+    // Rejects follow-up date before visit date
+    const pastFollowUp = validateUpdateVisitDraftInput({
+      clinicId,
+      visitId,
+      expectedVersion: 1,
+      idempotencyKey: idemId,
+      visitDate: "2026-12-31",
+      recommendedFollowUpDate: "2026-12-30",
+      diagnoses: [],
+      prescriptionItems: [],
+      investigations: [],
+    });
+    assert.equal(pastFollowUp.ok, false);
+  });
+
+  it("validates clinical amendment payloads & rotation semantics", () => {
+    const noteAmend = validateAmendVisitInput({
+      clinicId,
+      visitId,
+      expectedVisitVersion: 2,
+      idempotencyKey: idemId,
+      targetSection: "diagnosis",
+      correctionType: "clarification",
+      reasonText: "Follow-up lab report confirmed culture sensitivity",
+      amendmentText: "Confirmed diagnosis narrowed from provisional assessment.",
+    });
+    assert.equal(noteAmend.ok, true);
+    assert.ok(getAmendmentSectionLabel("prescription").length > 3);
+    assert.ok(getAmendmentCorrectionTypeLabel("prescription_revision").length > 3);
+
+    // Replacement prescription without items must fail
+    const badRxAmend = validateAmendVisitInput({
+      clinicId,
+      visitId,
+      expectedVisitVersion: 2,
+      idempotencyKey: idemId,
+      targetSection: "prescription",
+      correctionType: "prescription_revision",
+      reasonText: "Switched antibiotic class",
+      amendmentText: "Replaced drug regimen.",
+      replacementItems: [],
+    });
+    assert.equal(badRxAmend.ok, false);
+
+    // Prescription revision targeting non-prescription section fails
+    const mismatchSection = validateAmendVisitInput({
+      clinicId,
+      visitId,
+      expectedVisitVersion: 2,
+      idempotencyKey: idemId,
+      targetSection: "vitals",
+      correctionType: "prescription_revision",
+      reasonText: "Switched antibiotic",
+      amendmentText: "Replaced Rx",
+      replacementItems: [
+        {
+          medicineName: "Azithromycin",
+          dosage: "1 tab",
+          route: "oral",
+          frequency: "1-0-0",
+          durationText: "3 days",
+        },
+      ],
+    });
+    assert.equal(mismatchSection.ok, false);
+
+    // Idempotency key rotates only on payload change
+    const gen = (() => {
+      let n = 0;
+      return () => `00000000-0000-4000-8000-00000000000${++n}`;
+    })();
+    const k1 = resolveVisitMutationIdempotencyKey({
+      previousKey: null,
+      previousSignature: null,
+      nextSignatureObj: { visitId, expectedVersion: 1, text: "A" },
+      generateKey: gen,
+    });
+    const kRetry = resolveVisitMutationIdempotencyKey({
+      previousKey: k1.key,
+      previousSignature: k1.signature,
+      nextSignatureObj: { visitId, expectedVersion: 1, text: "A" },
+      generateKey: gen,
+    });
+    assert.equal(kRetry.key, k1.key);
+    const kChanged = resolveVisitMutationIdempotencyKey({
+      previousKey: k1.key,
+      previousSignature: k1.signature,
+      nextSignatureObj: { visitId, expectedVersion: 1, text: "B" },
+      generateKey: gen,
+    });
+    assert.notEqual(kChanged.key, k1.key);
+
+    // Dashboard href helper preserves existing query params & avoids double '?'
+    assert.equal(
+      buildDashboardHref(
+        `/dashboard/visits/${visitId}/prescription?prescriptionId=${clinicId}`,
+        clinicId
+      ),
+      `/dashboard/visits/${visitId}/prescription?prescriptionId=${clinicId}&clinic=${clinicId}`
+    );
+    assert.equal(
+      buildDashboardHref(
+        `/dashboard/visits/${visitId}/prescription?prescriptionId=abc&clinic=old#rx`,
+        clinicId
+      ),
+      `/dashboard/visits/${visitId}/prescription?prescriptionId=abc&clinic=${clinicId}#rx`
+    );
+  });
+
+  it("enforces fail-closed clinical launch gate visibility and FEATURE_DISABLED envelope parsing", () => {
+    const deniedPractitioner = evaluateClinicalFeatureVisibility({
+      hasPractitionerCapability: false,
+      clinicalConsultationsEnabled: true,
+    });
+    assert.deepEqual(deniedPractitioner, {
+      accessMode: "denied",
+      allowClinicalFetch: false,
+      showDisabledNotice: false,
+    });
+
+    const disabledGateForDoctor = evaluateClinicalFeatureVisibility({
+      hasPractitionerCapability: true,
+      clinicalConsultationsEnabled: false,
+    });
+    assert.deepEqual(disabledGateForDoctor, {
+      accessMode: "feature_disabled",
+      allowClinicalFetch: false,
+      showDisabledNotice: true,
+    });
+
+    const deniedWhileDisabled = evaluateClinicalFeatureVisibility({
+      hasPractitionerCapability: false,
+      clinicalConsultationsEnabled: false,
+    });
+    assert.deepEqual(deniedWhileDisabled, {
+      accessMode: "denied",
+      allowClinicalFetch: false,
+      showDisabledNotice: false,
+    });
+
+    const enabledForDoctor = evaluateClinicalFeatureVisibility({
+      hasPractitionerCapability: true,
+      clinicalConsultationsEnabled: true,
+    });
+    assert.deepEqual(enabledForDoctor, {
+      accessMode: "enabled",
+      allowClinicalFetch: true,
+      showDisabledNotice: false,
+    });
+
+    const parsedJsonbGateError = parseRpcEnvelope(
+      {
+        ok: false,
+        status: 403,
+        code: "FEATURE_DISABLED",
+        message: "Clinical consultation features are not currently enabled for this clinic.",
+      },
+      null
+    );
+    assert.equal(parsedJsonbGateError.ok, false);
+    if (!parsedJsonbGateError.ok) {
+      assert.equal(parsedJsonbGateError.status, 403);
+      assert.equal(parsedJsonbGateError.code, "FEATURE_DISABLED");
+    }
+
+    const parsedPgrstGateError = parseRpcEnvelope(null, {
+      code: "FEATURE_DISABLED",
+      message: "Clinical consultation features are not currently enabled for this clinic.",
+      details: null,
+    });
+    assert.equal(parsedPgrstGateError.ok, false);
+    if (!parsedPgrstGateError.ok) {
+      assert.equal(parsedPgrstGateError.code, "FEATURE_DISABLED");
+      assert.equal(
+        parsedPgrstGateError.message,
+        "Clinical consultation features are not currently enabled for this clinic."
+      );
+    }
   });
 });

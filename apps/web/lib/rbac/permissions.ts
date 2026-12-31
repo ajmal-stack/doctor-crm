@@ -12,6 +12,13 @@ export type AppointmentBookingSource = Enums<"appointment_booking_source">;
 export type OnlineVerificationMode = Enums<"online_verification_mode">;
 export type PatientAccountLinkStatus = Enums<"patient_account_link_status">;
 export type PatientAccountLinkRelation = Enums<"patient_account_link_relation">;
+export type VisitStatus = Enums<"visit_status">;
+export type DiagnosisType = Enums<"diagnosis_type">;
+export type DiagnosisCertainty = Enums<"diagnosis_certainty">;
+export type PrescriptionStatus = Enums<"prescription_status">;
+export type InvestigationCategory = Enums<"investigation_category">;
+export type InvestigationUrgency = Enums<"investigation_urgency">;
+export type PatientBloodGroup = Enums<"patient_blood_group">;
 export type InvitableClinicRole = "manager" | "doctor" | "receptionist";
 
 export const CLINIC_ROLES: readonly ClinicRole[] = [
@@ -64,6 +71,13 @@ export const CLINIC_PERMISSIONS = [
   "patients.restore",
   "patients.history.view",
   "clinical_records.access",
+  "visits.start",
+  "visits.view_care_history",
+  "visits.draft.edit",
+  "visits.vitals.record",
+  "visits.finalize",
+  "visits.prescribe",
+  "visits.amend",
   "schedules.view",
   "schedules.slots.view",
   "schedules.manage",
@@ -165,6 +179,13 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "appointments.history.view",
     "patients.view",
     "clinical_records.access",
+    "visits.start",
+    "visits.view_care_history",
+    "visits.draft.edit",
+    "visits.vitals.record",
+    "visits.finalize",
+    "visits.prescribe",
+    "visits.amend",
     "schedules.view",
     "schedules.slots.view",
     "queues.manage",
@@ -388,4 +409,81 @@ export function getAppointmentBookingSourceLabel(
     case "online":
       return "Online";
   }
+}
+
+export type ClinicalCapability =
+  | "visits.start"
+  | "visits.view_care_history"
+  | "visits.draft.edit"
+  | "visits.vitals.record"
+  | "visits.finalize"
+  | "visits.prescribe"
+  | "visits.amend";
+
+/**
+ * Evaluates whether a clinic member can hold clinical consultation permissions.
+ * Requires BOTH an eligible role (`owner` or `doctor`) AND an active `clinic_doctors`
+ * association (`hasActiveClinicDoctor === true`) so non-clinical owners, managers,
+ * receptionists, and suspended doctors receive zero clinical privileges.
+ */
+export function hasPractitionerClinicalCapability(
+  role: ClinicRole | null | undefined,
+  hasActiveClinicDoctor: boolean,
+  capability: ClinicalCapability
+): boolean {
+  if (!role || !hasActiveClinicDoctor || !isPractitionerEligibleRole(role)) {
+    return false;
+  }
+  return ROLE_PERMISSION_MATRIX.doctor.has(capability);
+}
+
+export function getVisitStatusLabel(status: VisitStatus): string {
+  return status === "finalized" ? "Finalized" : "Draft";
+}
+
+export function getDiagnosisTypeLabel(type: DiagnosisType): string {
+  return type === "primary" ? "Primary" : "Secondary";
+}
+
+export function getDiagnosisCertaintyLabel(certainty: DiagnosisCertainty): string {
+  return certainty === "confirmed" ? "Confirmed" : "Provisional";
+}
+
+export function getPrescriptionStatusLabel(status: PrescriptionStatus): string {
+  switch (status) {
+    case "draft":
+      return "Draft (Unissued)";
+    case "issued":
+      return "Issued";
+    case "superseded":
+      return "Superseded";
+  }
+}
+
+export function getInvestigationCategoryLabel(
+  category: InvestigationCategory
+): string {
+  switch (category) {
+    case "laboratory":
+      return "Laboratory Test";
+    case "imaging":
+      return "Imaging / Radiology";
+    case "diagnostic_procedure":
+      return "Diagnostic Procedure";
+    case "other":
+      return "Other Investigation";
+  }
+}
+
+export function getInvestigationUrgencyLabel(urgency: InvestigationUrgency): string {
+  return urgency === "urgent" ? "Urgent" : "Routine";
+}
+
+export function getBloodGroupLabel(
+  bloodGroup: PatientBloodGroup | null | undefined
+): string {
+  if (!bloodGroup) {
+    return "Not recorded";
+  }
+  return bloodGroup === "unknown" ? "Unknown" : bloodGroup;
 }

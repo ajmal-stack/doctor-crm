@@ -327,6 +327,77 @@ erDiagram
     text created_source
     timestamptz created_at
   }
+
+  PATIENT_VISITS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid appointment_id FK
+    uuid patient_id FK
+    uuid clinic_doctor_id FK
+    text visit_code
+    visit_status status
+    integer version
+    patient_blood_group blood_group
+    timestamptz started_at
+    timestamptz finalized_at
+    integer amendment_count
+  }
+
+  VISIT_VITALS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid visit_id FK
+    smallint bp_systolic_mmhg
+    smallint bp_diastolic_mmhg
+    numeric bmi_kg_m2
+    boolean is_voided
+  }
+
+  VISIT_DIAGNOSES {
+    uuid id PK
+    uuid clinic_id FK
+    uuid visit_id FK
+    diagnosis_type diagnosis_type
+    diagnosis_certainty certainty
+    text diagnosis_text
+  }
+
+  VISIT_PRESCRIPTIONS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid visit_id FK
+    uuid supersedes_prescription_id FK
+    text prescription_code
+    prescription_status status
+    boolean prescriber_reg_verified
+  }
+
+  PRESCRIPTION_ITEMS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid prescription_id FK
+    integer sort_order
+    text medicine_name
+  }
+
+  VISIT_INVESTIGATIONS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid visit_id FK
+    investigation_category category
+    investigation_urgency urgency
+    text test_name
+  }
+
+  VISIT_AMENDMENTS {
+    uuid id PK
+    uuid clinic_id FK
+    uuid visit_id FK
+    uuid new_prescription_id FK
+    integer amendment_number
+    text target_section
+    text correction_type
+  }
 ```
 
 ---
@@ -345,11 +416,19 @@ erDiagram
 | `public.patient_contact_relation` | `parent`, `spouse`, `child`, `sibling`, `guardian`, `other` | `patients.emergency_contact_relation` |
 | `public.schedule_exception_type` | `full_day_off`, `custom_window` | `doctor_schedule_exceptions.exception_type` |
 | `public.schedule_exception_reason` | `doctor_leave`, `clinic_holiday`, `partial_leave`, `extra_hours`, `schedule_override` | `doctor_schedule_exceptions.reason_category` |
-| `public.appointment_status` | `scheduled`, `checked_in`, `in_progress`, `completed`, `cancelled`, `no_show` | `appointments.status` *(MVP locked to `'scheduled'`)* |
+| `public.appointment_status` | `scheduled`, `checked_in`, `in_progress`, `completed`, `cancelled`, `no_show` | `appointments.status` |
+| `public.appointment_event_type` | `created`, `rescheduled`, `cancelled`, `consultation_started`, `consultation_completed` | `appointment_events.event_type` |
 | `public.appointment_booking_source` | `staff`, `walk_in`, `online` | `appointments.booking_source` |
 | `public.online_verification_mode` | `email_otp` | `clinic_settings.online_booking_verification_mode`, `patient_account_links.verification_method` |
 | `public.patient_account_link_status` | `active`, `revoked` | `patient_account_links.link_status` |
 | `public.patient_account_link_relation` | `self`, `parent`, `spouse`, `child`, `sibling`, `guardian`, `other` | `patient_account_links.relationship_label` |
+| `public.visit_status` | `draft`, `finalized` | `patient_visits.status` |
+| `public.patient_blood_group` | `A+`, `A-`, `B+`, `B-`, `AB+`, `AB-`, `O+`, `O-`, `unknown` | `patient_visits.blood_group` |
+| `public.diagnosis_type` | `primary`, `secondary` | `visit_diagnoses.diagnosis_type` |
+| `public.diagnosis_certainty` | `provisional`, `confirmed` | `visit_diagnoses.certainty` |
+| `public.prescription_status` | `draft`, `issued`, `superseded` | `visit_prescriptions.status` |
+| `public.investigation_category` | `laboratory`, `imaging`, `diagnostic_procedure`, `other` | `visit_investigations.category` |
+| `public.investigation_urgency` | `routine`, `urgent` | `visit_investigations.urgency` |
 
 ---
 
@@ -560,10 +639,10 @@ Internal fixed-window RPC throttling table backing `private.consume_rate_limit(t
 | `created_at` | `timestamptz` | `NO` | `now()` | Window creation timestamp |
 | `updated_at` | `timestamptz` | `NO` | `now()` | Latest attempt timestamp |
 
-### 16. `private.platform_feature_flags`, `private.online_booking_qa_clinics` & `private.patient_only_accounts` (Private Control Tables)
-Phase 3.5 non-exposed control tables protected by RLS `*_deny_all` (`anon`, `authenticated`) and `REVOKE ALL`:
-- `private.platform_feature_flags`: Global release switches (`flag_key PK`, `enabled DEFAULT false`, `description`, `updated_at`), currently holding `online_booking_launch_enabled = false`.
-- `private.online_booking_qa_clinics`: Temporary QA clinic override allowlist (`clinic_id PK`, `note`, `created_at`) allowing live QA without touching production clinics or flipping the global launch flag.
+### 16. `private.platform_feature_flags`, `private.online_booking_qa_clinics`, `private.clinical_qa_clinics` & `private.patient_only_accounts` (Private Control Tables)
+Phase 3.5–3.7 non-exposed control tables protected by RLS `*_deny_all` (`anon`, `authenticated`) and `REVOKE ALL`:
+- `private.platform_feature_flags`: Global release switches (`flag_key PK`, `enabled DEFAULT false`, `description`, `updated_at`), currently holding `online_booking_launch_enabled = false` and `clinical_consultations_launch_enabled = false`.
+- `private.online_booking_qa_clinics` & `private.clinical_qa_clinics`: Temporary QA clinic override allowlists (`clinic_id PK REFERENCES public.clinics(id) ON DELETE CASCADE`, `note`, `created_at`) allowing isolated QA verification without exposing or toggling production clinics (`Tiwari Health Care` never allowlisted; both allowlists empty in baseline state).
 - `private.patient_only_accounts`: Registry (`user_id PK`, `created_source = 'online_booking'`, `created_at`) isolating passwordless patient OTP accounts from clinic creation and staff onboarding (`docs/ONLINE-BOOKING.md`).
 
 ---
@@ -673,8 +752,8 @@ All foreign keys, unique constraints, RLS predicates, and primary access paths a
   - `public.doctor_weekly_availability` & `public.doctor_schedule_exceptions`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated`; RLS is enabled with restrictive deny policies (`doctor_weekly_availability_deny_direct`, `doctor_schedule_exceptions_deny_direct`), routing all access strictly through the Phase 3.3 RPCs (`get_clinic_doctor_schedule`, `replace_doctor_weekly_schedule`, `get_doctor_schedule_exceptions`, `replace_doctor_date_schedule`, `get_doctor_available_slots`).
   - `public.appointments`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated` (with defense-in-depth `appointments_select_authorized` RLS enabled); all access executes exclusively through `create_appointment`, `create_online_appointment`, `get_clinic_appointments`, `get_clinic_appointment_details`, `get_clinic_appointment_summary`, `get_my_online_appointment_details`, and `get_my_online_appointment_details_by_slug`.
   - `public.patient_account_links`: Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked from `PUBLIC`, `anon`, and `authenticated` with RLS `patient_account_links_deny_all`; managed exclusively via `get_my_online_booking_patients` and `create_online_appointment`.
-  - `private.clinic_patient_counters`, `private.clinic_appointment_counters`, `private.rate_limits`, `private.platform_feature_flags`, `private.online_booking_qa_clinics` & `private.patient_only_accounts`: Zero `PUBLIC`, `anon`, or `authenticated` grants; RLS enabled on all six private tables with explicit deny policies (`*_deny_all` / `rate_limits_deny_anon_authenticated`).
-- RLS is enabled on **all 22 application and infrastructure tables** (`15` `public` + `7` `private`), including `public.appointment_events` (`service_role SELECT` + `prevent_appointment_event_mutation` immutability trigger, deferred pairing verification via `verify_appointment_event_paired()`) and `private.appointment_mutation_idempotency`. See [`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md).
+  - `private.clinic_patient_counters`, `private.clinic_appointment_counters`, `private.rate_limits`, `private.platform_feature_flags`, `private.online_booking_qa_clinics`, `private.clinical_qa_clinics` & `private.patient_only_accounts`: Zero `PUBLIC`, `anon`, or `authenticated` grants; RLS enabled on all seven control/infrastructure tables above with explicit deny policies (`*_deny_all` / `rate_limits_deny_anon_authenticated`).
+- RLS is enabled on **all 33 application and infrastructure tables** (`22` `public` + `11` `private`), including `public.appointment_events` (`service_role SELECT` + `prevent_appointment_event_mutation` immutability trigger, deferred pairing verification via `verify_appointment_event_paired()`), `private.appointment_mutation_idempotency` (see [`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md)), `private.clinical_qa_clinics`, and all 7 public + 3 private Phase 3.7 clinical tables (`patient_visits`, `visit_vitals`, `visit_diagnoses`, `visit_prescriptions`, `prescription_items`, `visit_investigations`, `visit_amendments`, `private.clinic_visit_counters`, `private.clinic_prescription_counters`, `private.visit_mutation_idempotency`; RPC-only access with zero direct table grants; see [`docs/CONSULTATIONS.md`](./CONSULTATIONS.md)).
 
 ### Security Functions (`private` Schema)
 Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINER` where privileged lookups or trigger execution are required):
@@ -721,7 +800,7 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 9. `20261222150507_phase_2_4_index_invitation_actor_fks.sql` — added partial covering FK indexes `clinic_invitations_accepted_by_idx` and `clinic_invitations_revoked_by_idx`.
 10. `20261222171527_phase_2_5_database_security_hardening.sql` — locked down `audit_logs` immutability (`16 KB` metadata cap + `prevent_audit_log_mutation()` trigger), restricted `profiles` to column-scoped `UPDATE (full_name, phone, avatar_url)` with `full_name`/`phone`/`avatar_url` constraints and `get_user_profile_integrity_summary()`, revoked unused direct `clinics` and `clinic_settings` mutations and enforced DB reserved slug/phone/logo URL checks, tightened `clinic_invitations_status_timestamps_check` cleanly for `ON DELETE SET NULL`, added `UNIQUE (clinic_id, id)` on `clinic_members`, revoked `PUBLIC`/`anon` on `set_updated_at()`, and locked future `postgres` default privileges in `public` and `private`.
 11. `20261222172703_phase_2_5_fix_integrity_summary_authz.sql` — refined `private.get_user_profile_integrity_summary()` authorization to inspect caller `auth.uid()`/`auth.role()`/session context rather than `SECURITY DEFINER` owner `current_user`.
-12. `20261222174322_phase_2_5_database_rate_limiting.sql` — added internal `private.rate_limits` and `private.consume_rate_limit()` / `private.cleanup_expired_rate_limits()`, switched `check_clinic_slug_available` and `inspect_clinic_invitation` to `VOLATILE` with HTTP `429` (`Retry-After`), and updated all 7 mutating RPCs (`create_clinic_with_owner`, `create_clinic_invitation`, `revoke_clinic_invitation`, `regenerate_clinic_invitation`, `accept_clinic_invitation`, `update_clinic_member_role`, `update_clinic_member_status`) to `RETURNS jsonb` structured envelopes with outer counter commits + inner business subtransactions (`response.status` / `Retry-After`) while dropping legacy unthrottled overloads. See [`docs/SECURITY.md`](./SECURITY.md) for the full threat model and privilege matrix.
+12. `20261222174322_phase_2_5_database_rate_limiting.sql` — added internal `private.rate_limits` and `private.consume_rate_limit()` / `private.cleanup_expired_rate_limits()`, switched `check_clinic_slug_available` and `inspect_clinic_invitation` to `VOLATILE` with HTTP `429` (`Retry-After`), and updated all 7 mutating RPCs (`create_clinic_with_owner`, `create_clinic_invitation`, `revoke_clinic_invitation`, `regenerate_clinic_invitation`, `accept_clinic_invitation`, `update_clinic_member_role`, `update_clinic_member_status`) to `RETURNS jsonb` structured envelopes with rate-limit counter updates retained in the outer transaction alongside inner `SAVEPOINT` business subtransactions (`response.status` / `Retry-After`) while dropping legacy unthrottled overloads. See [`docs/SECURITY.md`](./SECURITY.md) for the full threat model and privilege matrix.
 13. `20261224114007_phase_3_1_doctor_profile_management.sql` — added `public.clinic_doctor_status`, composite unique constraint `clinic_members_clinic_user_id_key`, `public.doctor_profiles`, `public.clinic_doctors` (with composite FKs and `ON DELETE RESTRICT`), non-unique unverified registration lookup index `doctor_profiles_reg_lookup_idx`, lifecycle & invariant triggers (`guard_clinic_doctor_invariants`, `sync_clinic_doctor_on_member_change`), rate-limit buckets (`doctor_profile_write`, `clinic_doctor_manage`), and 9 private/public RPCs (`get_own_doctor_profile`, `get_associable_clinic_doctors`, `get_clinic_doctors`, `get_clinic_doctor_details`, `create_doctor_profile`, `update_doctor_profile`, `associate_doctor_with_clinic`, `update_clinic_doctor_settings`, `update_clinic_doctor_status`). See [`docs/DOCTORS.md`](./DOCTORS.md).
 14. `20261224121714_phase_3_1_doctor_fk_indexes.sql` — added covering composite FK indexes `clinic_doctors_doctor_user_idx (doctor_profile_id, user_id)` and `clinic_doctors_member_composite_idx (clinic_id, user_id, clinic_member_id)` and dropped redundant prefix index `clinic_doctors_doctor_profile_idx`.
 15. `20261224124148_phase_3_2_patient_schema.sql` — added `public.patient_status`, `public.patient_gender`, `public.patient_contact_relation`, `private.clinic_patient_counters`, `public.patients` (with composite `UNIQUE (clinic_id, id)` and optimistic `version`), indexing (`patients_clinic_status_created_idx`, `patients_clinic_lower_name_idx`, `patients_clinic_phone_idx`, `patients_clinic_dob_idx`), `guard_patient_invariants`, `is_active_clinic_practitioner`, RLS (`patients_select_authorized`), Phase 3.2 `consume_rate_limit` buckets, and `next_patient_code` / `compute_patient_create_hash`.
@@ -781,6 +860,21 @@ Stored in the non-exposed `private` schema (`search_path = ''`, `SECURITY DEFINE
 69. `20261229134544_phase_3_6_4e_staff_lifecycle_reads.sql` — added `get_clinic_appointment_lifecycle_summary()`, `get_clinic_appointments_v2()`, and `get_clinic_appointment_details_v2()`.
 70. `20261229134703_phase_3_6_4f_online_confirmation_lifecycle_reads.sql` — updated `get_my_online_appointment_details` for archived-patient view/cancel access and added `get_my_online_appointment_lifecycle_details()` + `_by_slug()`.
 71. `20261229142257_phase_3_6_5_fix_deferred_event_trigger_security.sql` — switched `private.verify_appointment_event_paired()` to `SECURITY DEFINER` (`search_path = ''`) with revoked client grants so PostgREST commit verification runs without exposing `public.appointment_events` `SELECT`. See [`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md).
+72. `20261230203621_phase_3_7_1a_clinical_enums.sql` — extended `appointment_event_type` (`consultation_started`, `consultation_completed`) and added 7 clinical enums (`visit_status`, `diagnosis_type`, `diagnosis_certainty`, `prescription_status`, `investigation_category`, `investigation_urgency`, `patient_blood_group`).
+73. `20261230203700_phase_3_7_1b_clinical_schema_and_rls.sql` — updated `appointments` & `appointment_events` for consultation transitions, created the 7 public & 3 private clinical tables with composite tenant/practitioner/supersession FKs, covering indexes, RLS deny policies, and zero client table grants.
+74. `20261230203858_phase_3_7_2a_clinical_triggers_helpers_and_rate_limits.sql` — extended appointment invariant triggers and added clinical immutability/append-only triggers, `assert_active_staff_session()` (`auth.sessions` check), `has_patient_care_relationship()`, `VIS-*`/`RX-*` counters, SHA-256 mutation hashes, and 8 clinical rate-limit buckets.
+75. `20261230204000_phase_3_7_3a_start_and_draft_rpcs.sql` — implemented `start_patient_visit`, `update_patient_visit_draft`, and `save_visit_vitals` (`public` `SECURITY INVOKER` + `private` `SECURITY DEFINER`).
+76. `20261230204050_phase_3_7_3b_finalize_and_amend_rpcs.sql` — implemented `finalize_patient_visit` (deferred `RX-*` allocation + snapshots) and `amend_finalized_visit` (attributed addenda + `supersedes_prescription_id` replacement `RX-*`).
+77. `20261230204139_phase_3_7_4_clinical_and_operational_reads.sql` — implemented `get_patient_visit`, `get_patient_visit_history`, `get_visit_prescription`, `get_appointment_visit_stub`, and `get_clinic_appointment_operational_summary`.
+78. `20261230204203_phase_3_7_4b_clinical_fk_indexes.sql` — added composite FK covering indexes `visit_prescriptions_visit_composite_idx` and `visit_amendments_original_doctor_idx` clearing Performance Advisor FK notices.
+79. `20261231093308_phase_3_7_5_fix_prescription_visit_trigger.sql` — updated `private.verify_prescription_visit_state()` to use `to_jsonb(coalesce(new, old))` cleanly across heterogeneous tables and guard draft visits against issued/superseded prescriptions.
+80. `20261231093506_phase_3_7_6_fix_visit_history_order_by.sql` — fixed the outer `ORDER BY` alias (`pp.visit_id`) in `private.get_patient_visit_history()`.
+81. `20261231094700_phase_3_7_7_fix_history_grant_and_child_trigger.sql` — restored `authenticated` `EXECUTE` grant on `private.get_patient_visit_history()` and converted `guard_clinical_child_immutability()` to schema-safe `to_jsonb` actor nullification guards.
+82. `20261231112413_phase_3_7_8_fix_amendment_immutability_trigger.sql` — hardened `private.prevent_visit_amendment_mutation()` (`DELETE` vs actor-cleanup `UPDATE` separation) and `private.guard_visit_prescription_invariants()` snapshot immutability checks.
+83. `20261231150921_phase_3_7_9_clinical_launch_gate.sql` — added `clinical_consultations_launch_enabled = false` in `private.platform_feature_flags`, created RLS-restricted `private.clinical_qa_clinics`, added `is_global_clinical_consultations_launch_enabled()`, `is_clinical_consultations_enabled_for_clinic()`, status readers `get_clinical_consultation_launch_status` & `get_clinic_clinical_consultation_status`, and gated all 5 mutating clinical RPCs.
+84. `20261231151251_phase_3_7_9b_clinical_launch_gate_readers.sql` — added non-member anti-enumeration helper `private.check_clinical_launch_gate()` and enforced launch gating across all 5 clinical mutators (including idempotency replay) and all 4 clinical/stub readers (`get_patient_visit`, `get_visit_prescription`, `get_patient_visit_history`, `get_appointment_visit_stub`).
+85. `20261231153019_phase_3_7_9c_fix_pgrst_error_json.sql` — ensured `raise sqlstate 'PGRST'` exceptions in `get_patient_visit_history` and `get_appointment_visit_stub` emit complete JSON (`details`, `hint`, `headers`) preventing `PGRST121`.
+86. `20261231153114_phase_3_7_9d_unify_nonmember_forbidden_code.sql` — standardized non-member rejections in `get_patient_visit_history` and `get_appointment_visit_stub` to SQLSTATE `42501` across allowlisted and non-allowlisted clinics. See [`docs/CONSULTATIONS.md`](./CONSULTATIONS.md).
 
 ### Authoring & Applying New Migrations
 Never edit already-applied migration files or reset the remote database. Always create incremental migrations:

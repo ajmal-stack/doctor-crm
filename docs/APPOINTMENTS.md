@@ -128,3 +128,11 @@ In **Phase 3.6** ([`docs/APPOINTMENT-LIFECYCLE.md`](./APPOINTMENT-LIFECYCLE.md))
 - **Pre-Start, Counters & Slot Release:** Scheduled appointments strictly in the future (`start_at > clock_timestamp()`) can be cancelled or rescheduled; cancelled bookings and prior rescheduled slots become immediately available under the GiST exclusion indexes; staff reschedules increment `reschedule_count` without consuming the patient's `patient_reschedule_count` self-service quota.
 - **Directory Filtering & Creator Masking:** `/dashboard/appointments` adds the `Booking Source` filter (`p_booking_source`), while `/dashboard/appointments/[appointmentId]` masks online self-service creator metadata as `"Online Self-Service"`.
 - **Canonical Hash v2:** Preserves `request_hash_version = 1` on pre-Phase-3.5 records (`APT-000001..000007`) while using `compute_appointment_request_hash_v2` (`request_hash_version = 2`) for Phase 3.5 staff, walk-in, and first-time online payloads.
+
+---
+
+## 10. Phase 3.7 Clinical Consultation Integration
+
+In **Phase 3.7** ([`docs/CONSULTATIONS.md`](./CONSULTATIONS.md)), `appointments` connects cleanly to clinical encounters without weakening staff cancellation/rescheduling guards or leaking clinical PHI:
+- **Appointment Status Transitions (`in_progress`, `completed`):** `start_patient_visit` transitions eligible clinic-local today (`appointment_date = clinic_today`) `scheduled`/`checked_in` bookings to `'in_progress'` paired with `'consultation_started'` events; `finalize_patient_visit` transitions `'in_progress'` appointments to `'completed'` paired with `'consultation_completed'` events. Cancellation and rescheduling remain limited exclusively to future `'scheduled'` appointments (`start_at > clock_timestamp()`).
+- **Privacy Split on Appointment Details & Dashboard KPIs:** Active assigned doctors open **Start Consultation** / **Resume Consultation** / **View Clinical Record** directly from `/dashboard/appointments/[appointmentId]`, whereas `owner` (non-practicing), `manager`, and `receptionist` roles see only non-PHI operational stubs (`get_appointment_visit_stub`: `has_visit`, `visit_code`, `visit_status`) and operational KPI tiles (`get_clinic_appointment_operational_summary`: `today_scheduled`, `today_in_progress`, `today_completed`, `today_cancelled`).

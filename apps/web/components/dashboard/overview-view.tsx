@@ -160,9 +160,11 @@ export function OverviewView({
               }
               value={metrics.appointmentsTodayCount}
               hint={
-                metrics.appointmentsUpcoming7DaysCount !== null
-                  ? `${metrics.appointmentsUpcoming7DaysCount} scheduled next 7 days`
-                  : "View appointment schedule"
+                metrics.appointmentsScheduledTodayCount !== null
+                  ? `Scheduled ${metrics.appointmentsScheduledTodayCount} · In Progress ${metrics.appointmentsInProgressTodayCount ?? 0} · Completed ${metrics.appointmentsCompletedTodayCount ?? 0} · Cancelled ${metrics.appointmentsCancelledTodayCount ?? 0}`
+                  : metrics.appointmentsUpcoming7DaysCount !== null
+                    ? `${metrics.appointmentsUpcoming7DaysCount} scheduled next 7 days`
+                    : "View appointment schedule"
               }
               icon={<CalendarOutlined />}
               tone="teal"

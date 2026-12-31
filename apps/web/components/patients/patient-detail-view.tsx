@@ -17,6 +17,15 @@ import {
   SecurityNoticeBanner,
   StatusBadge,
 } from "@/components/dashboard/ui-primitives";
+import {
+  CLINICAL_DISABLED_USER_MESSAGE,
+  ClinicalUnavailableState,
+} from "@/components/visits/clinical-unavailable-state";
+import { PatientClinicalHistoryPanel } from "@/components/visits/patient-clinical-history-panel";
+import type {
+  PatientVisitHistoryRow,
+  VisitHistoryKeysetCursor,
+} from "@/lib/visits/data";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
 import { updatePatientStatusAction } from "@/lib/patients/actions";
@@ -76,11 +85,20 @@ export function PatientDetailView({
   clinicName,
   currentRole,
   patient,
+  clinicalHistory = null,
+  clinicalHistoryDisabled = false,
 }: {
   clinicId: string;
   clinicName: string;
   currentRole: ClinicRole;
   patient: ClinicPatientDetails;
+  clinicalHistory?: {
+    rows: PatientVisitHistoryRow[];
+    hasMore: boolean;
+    nextCursor: VisitHistoryKeysetCursor | null;
+    error: { code?: string; message: string } | null;
+  } | null;
+  clinicalHistoryDisabled?: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -448,6 +466,25 @@ export function PatientDetailView({
             </div>
           </div>
         </SectionCard>
+      ) : null}
+
+      {clinicalHistoryDisabled ? (
+        <ClinicalUnavailableState
+          embedded
+          clinicId={clinicId}
+          clinicName={clinicName}
+          title="Clinical History Not Enabled"
+          description={`${CLINICAL_DISABLED_USER_MESSAGE} Patient registration, demographics, and archival controls remain available.`}
+        />
+      ) : clinicalHistory ? (
+        <PatientClinicalHistoryPanel
+          clinicId={clinicId}
+          patientId={patient.id}
+          initialRows={clinicalHistory.rows}
+          initialHasMore={clinicalHistory.hasMore}
+          initialNextCursor={clinicalHistory.nextCursor}
+          initialError={clinicalHistory.error}
+        />
       ) : null}
 
       <Modal

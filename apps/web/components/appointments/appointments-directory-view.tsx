@@ -537,18 +537,33 @@ export function AppointmentsDirectoryView({
           <StatCard
             label={
               summary.scope === "own"
-                ? "My Visits Today"
-                : "Total Visits Today"
+                ? "My Scheduled Today"
+                : "Scheduled Today"
             }
-            value={summary.todayTotal}
-            hint={formatClinicDateLabel(summary.clinicToday, summary.clinicTimezone)}
+            value={summary.todayScheduled}
+            hint={`${summary.todayTotal} total today · ${summary.upcoming7DaysScheduled} next 7 days`}
             icon={<CalendarOutlined />}
             tone="teal"
           />
           <StatCard
-            label="Scheduled Today"
-            value={summary.todayScheduled}
-            hint="Awaiting consultation"
+            label={
+              summary.scope === "own"
+                ? "My In Progress Today"
+                : "In Progress Today"
+            }
+            value={summary.todayInProgress}
+            hint={formatClinicDateLabel(summary.clinicToday, summary.clinicTimezone)}
+            icon={<CalendarOutlined />}
+            tone="amber"
+          />
+          <StatCard
+            label={
+              summary.scope === "own"
+                ? "My Completed Today"
+                : "Completed Today"
+            }
+            value={summary.todayCompleted}
+            hint="Finalized consultations today"
             icon={<CalendarOutlined />}
             tone="navy"
           />
@@ -557,13 +572,6 @@ export function AppointmentsDirectoryView({
             value={summary.todayCancelled}
             hint="Cancelled on clinic date"
             icon={<WarningOutlined />}
-            tone="slate"
-          />
-          <StatCard
-            label="Scheduled Next 7 Days"
-            value={summary.upcoming7DaysScheduled}
-            hint="Clinic-local 7-day window"
-            icon={<CalendarOutlined />}
             tone="slate"
           />
         </div>
@@ -678,6 +686,8 @@ export function AppointmentsDirectoryView({
                 options={[
                   { value: "all", label: "All statuses" },
                   { value: "scheduled", label: "Scheduled" },
+                  { value: "in_progress", label: "In Progress" },
+                  { value: "completed", label: "Completed" },
                   { value: "cancelled", label: "Cancelled" },
                 ]}
               />

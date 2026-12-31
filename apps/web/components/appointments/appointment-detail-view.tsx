@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeftOutlined,
   CalendarOutlined,
   CloseCircleOutlined,
+  FileTextOutlined,
   HistoryOutlined,
   MedicineBoxOutlined,
+  PlayCircleOutlined,
   SwapOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -45,8 +47,13 @@ import {
   getAppointmentBookingSourceLabel,
   getAppointmentStatusLabel,
   getPatientGenderLabel,
+  getVisitStatusLabel,
   hasClinicPermission,
 } from "@/lib/rbac/permissions";
+import { startPatientVisitAction } from "@/lib/visits/actions";
+import { CLINICAL_DISABLED_USER_MESSAGE } from "@/components/visits/clinical-unavailable-state";
+import type { AppointmentVisitStub } from "@/lib/visits/data";
+import { resolveVisitMutationIdempotencyKey } from "@/lib/visits/validation";
 
 function getStatusTone(status: AppointmentStatus): SemanticTone {
   switch (status) {
@@ -88,6 +95,8 @@ export function AppointmentDetailView({
   maxAdvanceDays = 90,
   initialHistory = [],
   historyError = null,
+  visitStub = null,
+  clinicalConsultationsEnabled = true,
 }: {
   clinicId: string;
   clinicName: string;
@@ -97,11 +106,19 @@ export function AppointmentDetailView({
   maxAdvanceDays?: number;
   initialHistory?: AppointmentHistoryEventItem[];
   historyError?: string | null;
+  visitStub?: AppointmentVisitStub | null;
+  clinicalConsultationsEnabled?: boolean;
 }) {
   const router = useRouter();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [cancelOpen, setCancelOpen] = useState(false);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [isStartingVisit, startVisitTransition] = useTransition();
+  const [startVisitError, setStartVisitError] = useState<string | null>(null);
+  const startIdemRef = useRef<{ key: string | null; sig: string | null }>({
+    key: null,
+    sig: null,
+  });
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 60_000);
@@ -184,6 +201,49 @@ export function AppointmentDetailView({
     router.refresh();
   };
 
+  const handleStartConsultation = () => {
+    setStartVisitError(null);
+    const idem = resolveVisitMutationIdempotencyKey({
+      previousKey: startIdemRef.current.key,
+      previousSignature: startIdemRef.current.sig,
+      nextSignatureObj: {
+        clinicId,
+        appointmentId: appointment.id,
+        expectedAppointmentVersion: appointment.version,
+      },
+      generateKey: () => crypto.randomUUID(),
+    });
+    startIdemRef.current = { key: idem.key, sig: idem.signature };
+
+    startVisitTransition(async () => {
+      try {
+        const res = await startPatientVisitAction({
+          clinicId,
+          appointmentId: appointment.id,
+          expectedAppointmentVersion: appointment.version,
+          idempotencyKey: idem.key,
+        });
+
+        if (!res.ok || !res.data) {
+          setStartVisitError(
+            res.message ?? "Unable to start consultation for this appointment."
+          );
+          return;
+        }
+
+        startIdemRef.current = { key: null, sig: null };
+        router.push(
+          buildDashboardHref(`/dashboard/visits/${res.data.visitId}`, clinicId)
+        );
+      } catch {
+        // Keep startIdemRef.current intact so retrying unchanged appointment safely replays on server.
+        setStartVisitError(
+          "Connection was interrupted before consultation initiation confirmation arrived. Click Start Consultation again to safely retry without creating a duplicate visit, or refresh the page."
+        );
+      }
+    });
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -207,6 +267,32 @@ export function AppointmentDetailView({
             <Link href={buildDashboardHref("/dashboard/appointments", clinicId)}>
               <Button icon={<ArrowLeftOutlined />}>Back to Appointments</Button>
             </Link>
+            {clinicalConsultationsEnabled && visitStub?.canStartConsultation ? (
+              <Button
+                type="primary"
+                icon={<PlayCircleOutlined />}
+                loading={isStartingVisit}
+                onClick={handleStartConsultation}
+              >
+                Start Consultation
+              </Button>
+            ) : null}
+            {clinicalConsultationsEnabled &&
+            visitStub?.canOpenClinicalWorkspace &&
+            visitStub.visitId ? (
+              <Link
+                href={buildDashboardHref(
+                  `/dashboard/visits/${visitStub.visitId}`,
+                  clinicId
+                )}
+              >
+                <Button type="primary" icon={<FileTextOutlined />}>
+                  {visitStub.visitStatus === "draft"
+                    ? `Resume Consultation (${visitStub.visitCode ?? "Draft"})`
+                    : `View Consultation (${visitStub.visitCode ?? "Finalized"})`}
+                </Button>
+              </Link>
+            ) : null}
             {canReschedule && isScheduled ? (
               <Button
                 icon={<SwapOutlined />}
@@ -235,6 +321,28 @@ export function AppointmentDetailView({
           </div>
         }
       />
+
+      {!clinicalConsultationsEnabled ? (
+        <Alert
+          type="info"
+          showIcon
+          className="rounded-lg"
+          title="Clinical Consultations Not Enabled"
+          description={`${CLINICAL_DISABLED_USER_MESSAGE} Appointment scheduling, rescheduling, cancellation, and patient details remain active.`}
+        />
+      ) : null}
+
+      {startVisitError ? (
+        <Alert
+          type="error"
+          showIcon
+          closable
+          onClose={() => setStartVisitError(null)}
+          className="rounded-lg"
+          title="Could not start consultation"
+          description={startVisitError}
+        />
+      ) : null}
 
       {mutationNotice ? (
         <Alert
@@ -319,10 +427,25 @@ export function AppointmentDetailView({
               </span>
             </Descriptions.Item>
             <Descriptions.Item label="Status">
-              <StatusBadge
-                label={getAppointmentStatusLabel(appointment.status)}
-                tone={getStatusTone(appointment.status)}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge
+                  label={getAppointmentStatusLabel(appointment.status)}
+                  tone={getStatusTone(appointment.status)}
+                />
+                {clinicalConsultationsEnabled &&
+                visitStub?.hasVisit &&
+                visitStub.visitStatus ? (
+                  <Tag
+                    color={
+                      visitStub.visitStatus === "finalized" ? "green" : "gold"
+                    }
+                    className="m-0 font-mono text-[11px]"
+                  >
+                    Visit {visitStub.visitCode} ·{" "}
+                    {getVisitStatusLabel(visitStub.visitStatus)}
+                  </Tag>
+                ) : null}
+              </div>
             </Descriptions.Item>
             <Descriptions.Item label="Consultation Date">
               {formatClinicDateLabel(
@@ -538,13 +661,15 @@ export function AppointmentDetailView({
         </SectionCard>
       ) : null}
 
-      <Alert
-        type="info"
-        showIcon
-        className="rounded-lg"
-        title="Clinical Lifecycle Scope (Phase 3.6)"
-        description="Scheduled appointments may be cancelled or rescheduled before consultation start in accordance with clinic RBAC policies. Check-in, visit completion, no-show tracking, and consultation records belong to upcoming Phase 3.7+ workflows."
-      />
+      {clinicalConsultationsEnabled ? (
+        <Alert
+          type="info"
+          showIcon
+          className="rounded-lg"
+          title="Clinical Consultation & Lifecycle Controls"
+          description="Scheduled appointments on the clinic's current date can be started by the assigned practitioner into an in-progress consultation and completed upon clinical finalization. Live queue tokens and check-in workflows belong to future Phase 4 enhancements."
+        />
+      ) : null}
 
       {canCancel ? (
         <AppointmentCancelModal

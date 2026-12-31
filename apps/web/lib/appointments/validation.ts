@@ -397,7 +397,12 @@ export function formatClinicTimeRange(
   }
 }
 
-export type AppointmentEventType = "created" | "rescheduled" | "cancelled";
+export type AppointmentEventType =
+  | "created"
+  | "rescheduled"
+  | "cancelled"
+  | "consultation_started"
+  | "consultation_completed";
 
 export type AppointmentChangeReasonCode =
   | "patient_request"

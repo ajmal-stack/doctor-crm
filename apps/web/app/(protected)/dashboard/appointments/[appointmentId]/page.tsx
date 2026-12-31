@@ -9,6 +9,10 @@ import {
   loadAppointmentHistory,
   loadClinicAppointmentDetails,
 } from "@/lib/appointments/data";
+import {
+  loadAppointmentVisitStub,
+  loadClinicClinicalConsultationEnabled,
+} from "@/lib/visits/data";
 import { authorizeClinicAnyPermission } from "@/lib/auth/guards";
 import { loadUserProfileRecord } from "@/lib/dashboard/data";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
@@ -96,12 +100,18 @@ export default async function AppointmentDetailPage({
     );
   }
 
-  const [detailResult, historyResult] = await Promise.all([
+  const [detailResult, historyResult, clinicalEnabled] = await Promise.all([
     loadClinicAppointmentDetails(supabase, clinic.id, appointmentId),
     hasClinicPermission(role, "appointments.history.view")
       ? loadAppointmentHistory(supabase, clinic.id, appointmentId)
       : Promise.resolve({ ok: true as const, data: [] }),
+    loadClinicClinicalConsultationEnabled(supabase, clinic.id),
   ]);
+
+  const visitStub =
+    detailResult.ok && detailResult.data && clinicalEnabled
+      ? await loadAppointmentVisitStub(supabase, clinic.id, appointmentId)
+      : null;
 
   if (!detailResult.ok) {
     if (detailResult.code === "FORBIDDEN") {
@@ -195,6 +205,8 @@ export default async function AppointmentDetailPage({
         maxAdvanceDays={clinic.clinic_settings?.online_booking_max_days ?? 90}
         initialHistory={historyResult.ok ? historyResult.data : []}
         historyError={historyResult.ok ? null : historyResult.message}
+        visitStub={visitStub}
+        clinicalConsultationsEnabled={clinicalEnabled}
       />
     </DashboardShell>
   );

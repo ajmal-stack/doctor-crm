@@ -12,6 +12,13 @@ import {
   loadClinicPatientDetails,
 } from "@/lib/patients/data";
 import { isValidUuid } from "@/lib/rbac/invitations";
+import { hasPractitionerClinicalCapability } from "@/lib/rbac/permissions";
+import {
+  loadActivePractitionerEligibility,
+  loadClinicClinicalConsultationEnabled,
+  loadPatientVisitHistoryPage,
+} from "@/lib/visits/data";
+import { evaluateClinicalFeatureVisibility } from "@/lib/visits/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -94,11 +101,29 @@ export default async function PatientDetailPage({
     );
   }
 
-  const detailResult = await loadClinicPatientDetails(
-    supabase,
-    clinic.id,
-    patientId
-  );
+  const [detailResult, practitioner, clinicalEnabled] = await Promise.all([
+    loadClinicPatientDetails(supabase, clinic.id, patientId),
+    loadActivePractitionerEligibility(supabase, clinic.id, user.id, role),
+    loadClinicClinicalConsultationEnabled(supabase, clinic.id),
+  ]);
+
+  const gateVisibility = evaluateClinicalFeatureVisibility({
+    hasPractitionerCapability: hasPractitionerClinicalCapability(
+      role,
+      practitioner.eligible,
+      "visits.view_care_history"
+    ),
+    clinicalConsultationsEnabled: clinicalEnabled,
+  });
+
+  const historyResult =
+    detailResult.ok && detailResult.data && gateVisibility.allowClinicalFetch
+      ? await loadPatientVisitHistoryPage(supabase, {
+          clinicId: clinic.id,
+          patientId,
+          limit: 15,
+        })
+      : null;
 
   if (!detailResult.ok) {
     if (detailResult.code === "FORBIDDEN") {
@@ -182,6 +207,27 @@ export default async function PatientDetailPage({
         clinicName={clinic.name}
         currentRole={role}
         patient={detailResult.data}
+        clinicalHistoryDisabled={
+          gateVisibility.showDisabledNotice ||
+          (historyResult !== null &&
+            !historyResult.ok &&
+            historyResult.code === "FEATURE_DISABLED")
+        }
+        clinicalHistory={
+          historyResult &&
+          (historyResult.ok || historyResult.code !== "FEATURE_DISABLED")
+            ? {
+                rows: historyResult.ok ? historyResult.data.rows : [],
+                hasMore: historyResult.ok ? historyResult.data.hasMore : false,
+                nextCursor: historyResult.ok
+                  ? historyResult.data.nextCursor
+                  : null,
+                error: historyResult.ok
+                  ? null
+                  : { code: historyResult.code, message: historyResult.message },
+              }
+            : null
+        }
       />
     </DashboardShell>
   );

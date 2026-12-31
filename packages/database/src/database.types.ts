@@ -1004,6 +1004,221 @@ export type Database = {
           },
         ]
       }
+      patient_visits: {
+        Row: {
+          amendment_count: number
+          appointment_id: string
+          blood_group: Database["public"]["Enums"]["patient_blood_group"] | null
+          chief_complaints: string | null
+          clinic_doctor_id: string
+          clinic_id: string
+          clinical_assessment: string | null
+          clinical_examination: string | null
+          confirmed_allergies: string | null
+          confirmed_medical_history: string | null
+          created_at: string
+          created_by: string
+          doctor_profile_id: string
+          doctor_user_id: string
+          finalized_at: string | null
+          finalized_by: string | null
+          finalizing_doctor_name_snapshot: string | null
+          finalizing_doctor_qualifications_snapshot: string | null
+          finalizing_doctor_reg_council_snapshot: string | null
+          finalizing_doctor_reg_number_snapshot: string | null
+          finalizing_doctor_reg_verified: boolean
+          finalizing_doctor_specialization_snapshot: string | null
+          follow_up_instructions: string | null
+          history_of_present_illness: string | null
+          id: string
+          last_amended_at: string | null
+          last_amended_by: string | null
+          patient_id: string
+          recommended_follow_up_date: string | null
+          reported_allergies: string | null
+          reported_medical_history: string | null
+          started_at: string
+          status: Database["public"]["Enums"]["visit_status"]
+          timezone: string
+          treatment_plan: string | null
+          updated_at: string
+          updated_by: string | null
+          version: number
+          visit_code: string
+          visit_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          amendment_count?: number
+          appointment_id: string
+          blood_group?:
+            | Database["public"]["Enums"]["patient_blood_group"]
+            | null
+          chief_complaints?: string | null
+          clinic_doctor_id: string
+          clinic_id: string
+          clinical_assessment?: string | null
+          clinical_examination?: string | null
+          confirmed_allergies?: string | null
+          confirmed_medical_history?: string | null
+          created_at?: string
+          created_by: string
+          doctor_profile_id: string
+          doctor_user_id: string
+          finalized_at?: string | null
+          finalized_by?: string | null
+          finalizing_doctor_name_snapshot?: string | null
+          finalizing_doctor_qualifications_snapshot?: string | null
+          finalizing_doctor_reg_council_snapshot?: string | null
+          finalizing_doctor_reg_number_snapshot?: string | null
+          finalizing_doctor_reg_verified?: boolean
+          finalizing_doctor_specialization_snapshot?: string | null
+          follow_up_instructions?: string | null
+          history_of_present_illness?: string | null
+          id?: string
+          last_amended_at?: string | null
+          last_amended_by?: string | null
+          patient_id: string
+          recommended_follow_up_date?: string | null
+          reported_allergies?: string | null
+          reported_medical_history?: string | null
+          started_at?: string
+          status?: Database["public"]["Enums"]["visit_status"]
+          timezone?: string
+          treatment_plan?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+          visit_code: string
+          visit_date: string
+        }
+        Update: {
+          amendment_count?: number
+          appointment_id?: string
+          blood_group?:
+            | Database["public"]["Enums"]["patient_blood_group"]
+            | null
+          chief_complaints?: string | null
+          clinic_doctor_id?: string
+          clinic_id?: string
+          clinical_assessment?: string | null
+          clinical_examination?: string | null
+          confirmed_allergies?: string | null
+          confirmed_medical_history?: string | null
+          created_at?: string
+          created_by?: string
+          doctor_profile_id?: string
+          doctor_user_id?: string
+          finalized_at?: string | null
+          finalized_by?: string | null
+          finalizing_doctor_name_snapshot?: string | null
+          finalizing_doctor_qualifications_snapshot?: string | null
+          finalizing_doctor_reg_council_snapshot?: string | null
+          finalizing_doctor_reg_number_snapshot?: string | null
+          finalizing_doctor_reg_verified?: boolean
+          finalizing_doctor_specialization_snapshot?: string | null
+          follow_up_instructions?: string | null
+          history_of_present_illness?: string | null
+          id?: string
+          last_amended_at?: string | null
+          last_amended_by?: string | null
+          patient_id?: string
+          recommended_follow_up_date?: string | null
+          reported_allergies?: string | null
+          reported_medical_history?: string | null
+          started_at?: string
+          status?: Database["public"]["Enums"]["visit_status"]
+          timezone?: string
+          treatment_plan?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+          visit_code?: string
+          visit_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_visits_appointment_composite_fkey"
+            columns: [
+              "clinic_id",
+              "appointment_id",
+              "patient_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "patient_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+          },
+          {
+            foreignKeyName: "patient_visits_clinic_doctor_fkey"
+            columns: [
+              "clinic_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "doctor_profile_id",
+              "user_id",
+            ]
+          },
+          {
+            foreignKeyName: "patient_visits_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_visits_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_visits_finalized_by_fkey"
+            columns: ["finalized_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_visits_last_amended_by_fkey"
+            columns: ["last_amended_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_visits_patient_fkey"
+            columns: ["clinic_id", "patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "patient_visits_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patients: {
         Row: {
           address: string | null
@@ -1142,6 +1357,73 @@ export type Database = {
           },
         ]
       }
+      prescription_items: {
+        Row: {
+          clinic_id: string
+          created_at: string
+          dosage: string
+          duration_days: number | null
+          duration_text: string
+          frequency: string
+          id: string
+          medicine_name: string
+          prescription_id: string
+          quantity_text: string | null
+          route: string
+          sort_order: number
+          special_instructions: string | null
+          strength: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          clinic_id: string
+          created_at?: string
+          dosage: string
+          duration_days?: number | null
+          duration_text: string
+          frequency: string
+          id?: string
+          medicine_name: string
+          prescription_id: string
+          quantity_text?: string | null
+          route: string
+          sort_order: number
+          special_instructions?: string | null
+          strength?: string | null
+        }
+        Update: {
+          clinic_id?: string
+          created_at?: string
+          dosage?: string
+          duration_days?: number | null
+          duration_text?: string
+          frequency?: string
+          id?: string
+          medicine_name?: string
+          prescription_id?: string
+          quantity_text?: string | null
+          route?: string
+          sort_order?: number
+          special_instructions?: string | null
+          strength?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "prescription_items_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "prescription_items_rx_fkey"
+            columns: ["clinic_id", "prescription_id"]
+            isOneToOne: false
+            referencedRelation: "visit_prescriptions"
+            referencedColumns: ["clinic_id", "id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -1170,6 +1452,544 @@ export type Database = {
         }
         Relationships: []
       }
+      visit_amendments: {
+        Row: {
+          amended_at: string
+          amended_by: string | null
+          amended_by_clinic_doctor_id: string
+          amended_by_doctor_profile_id: string
+          amended_by_doctor_user_id: string
+          amended_by_name_snapshot: string
+          amendment_number: number
+          amendment_text: string
+          clinic_id: string
+          correction_type: string
+          created_at: string
+          id: string
+          new_prescription_id: string | null
+          reason_text: string
+          target_section: string
+          visit_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amended_at?: string
+          amended_by?: string | null
+          amended_by_clinic_doctor_id: string
+          amended_by_doctor_profile_id: string
+          amended_by_doctor_user_id: string
+          amended_by_name_snapshot: string
+          amendment_number: number
+          amendment_text: string
+          clinic_id: string
+          correction_type: string
+          created_at?: string
+          id?: string
+          new_prescription_id?: string | null
+          reason_text: string
+          target_section: string
+          visit_id: string
+        }
+        Update: {
+          amended_at?: string
+          amended_by?: string | null
+          amended_by_clinic_doctor_id?: string
+          amended_by_doctor_profile_id?: string
+          amended_by_doctor_user_id?: string
+          amended_by_name_snapshot?: string
+          amendment_number?: number
+          amendment_text?: string
+          clinic_id?: string
+          correction_type?: string
+          created_at?: string
+          id?: string
+          new_prescription_id?: string | null
+          reason_text?: string
+          target_section?: string
+          visit_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visit_amendments_amended_by_fkey"
+            columns: ["amended_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_amendments_clinic_doctor_fkey"
+            columns: [
+              "clinic_id",
+              "amended_by_clinic_doctor_id",
+              "amended_by_doctor_profile_id",
+              "amended_by_doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "doctor_profile_id",
+              "user_id",
+            ]
+          },
+          {
+            foreignKeyName: "visit_amendments_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_amendments_new_rx_fkey"
+            columns: ["clinic_id", "visit_id", "new_prescription_id"]
+            isOneToOne: false
+            referencedRelation: "visit_prescriptions"
+            referencedColumns: ["clinic_id", "visit_id", "id"]
+          },
+          {
+            foreignKeyName: "visit_amendments_original_treating_doctor_fkey"
+            columns: [
+              "clinic_id",
+              "visit_id",
+              "amended_by_clinic_doctor_id",
+              "amended_by_doctor_profile_id",
+              "amended_by_doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+          },
+          {
+            foreignKeyName: "visit_amendments_visit_fkey"
+            columns: ["clinic_id", "visit_id"]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: ["clinic_id", "id"]
+          },
+        ]
+      }
+      visit_diagnoses: {
+        Row: {
+          certainty: Database["public"]["Enums"]["diagnosis_certainty"]
+          clinic_id: string
+          clinical_notes: string | null
+          coding_system: string | null
+          created_at: string
+          created_by: string | null
+          diagnosis_code: string | null
+          diagnosis_text: string
+          diagnosis_type: Database["public"]["Enums"]["diagnosis_type"]
+          id: string
+          sort_order: number
+          updated_at: string
+          visit_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          certainty?: Database["public"]["Enums"]["diagnosis_certainty"]
+          clinic_id: string
+          clinical_notes?: string | null
+          coding_system?: string | null
+          created_at?: string
+          created_by?: string | null
+          diagnosis_code?: string | null
+          diagnosis_text: string
+          diagnosis_type: Database["public"]["Enums"]["diagnosis_type"]
+          id?: string
+          sort_order?: number
+          updated_at?: string
+          visit_id: string
+        }
+        Update: {
+          certainty?: Database["public"]["Enums"]["diagnosis_certainty"]
+          clinic_id?: string
+          clinical_notes?: string | null
+          coding_system?: string | null
+          created_at?: string
+          created_by?: string | null
+          diagnosis_code?: string | null
+          diagnosis_text?: string
+          diagnosis_type?: Database["public"]["Enums"]["diagnosis_type"]
+          id?: string
+          sort_order?: number
+          updated_at?: string
+          visit_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visit_diagnoses_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_diagnoses_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_diagnoses_visit_fkey"
+            columns: ["clinic_id", "visit_id"]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: ["clinic_id", "id"]
+          },
+        ]
+      }
+      visit_investigations: {
+        Row: {
+          category: Database["public"]["Enums"]["investigation_category"]
+          clinic_id: string
+          clinical_indication: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          sort_order: number
+          special_instructions: string | null
+          test_name: string
+          urgency: Database["public"]["Enums"]["investigation_urgency"]
+          visit_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          category: Database["public"]["Enums"]["investigation_category"]
+          clinic_id: string
+          clinical_indication?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          sort_order: number
+          special_instructions?: string | null
+          test_name: string
+          urgency?: Database["public"]["Enums"]["investigation_urgency"]
+          visit_id: string
+        }
+        Update: {
+          category?: Database["public"]["Enums"]["investigation_category"]
+          clinic_id?: string
+          clinical_indication?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          sort_order?: number
+          special_instructions?: string | null
+          test_name?: string
+          urgency?: Database["public"]["Enums"]["investigation_urgency"]
+          visit_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visit_investigations_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_investigations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_investigations_visit_fkey"
+            columns: ["clinic_id", "visit_id"]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: ["clinic_id", "id"]
+          },
+        ]
+      }
+      visit_prescriptions: {
+        Row: {
+          clinic_address_snapshot: string | null
+          clinic_doctor_id: string
+          clinic_id: string
+          clinic_name_snapshot: string | null
+          clinic_phone_snapshot: string | null
+          created_at: string
+          created_by: string | null
+          doctor_profile_id: string
+          doctor_user_id: string
+          general_instructions: string | null
+          id: string
+          issued_at: string | null
+          issued_by: string | null
+          patient_id: string
+          prescriber_name_snapshot: string | null
+          prescriber_qualifications_snapshot: string | null
+          prescriber_reg_council_snapshot: string | null
+          prescriber_reg_number_snapshot: string | null
+          prescriber_reg_verified: boolean
+          prescriber_specialization_snapshot: string | null
+          prescription_code: string | null
+          status: Database["public"]["Enums"]["prescription_status"]
+          superseded_at: string | null
+          superseded_by: string | null
+          superseded_reason: string | null
+          supersedes_prescription_id: string | null
+          updated_at: string
+          visit_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          clinic_address_snapshot?: string | null
+          clinic_doctor_id: string
+          clinic_id: string
+          clinic_name_snapshot?: string | null
+          clinic_phone_snapshot?: string | null
+          created_at?: string
+          created_by?: string | null
+          doctor_profile_id: string
+          doctor_user_id: string
+          general_instructions?: string | null
+          id?: string
+          issued_at?: string | null
+          issued_by?: string | null
+          patient_id: string
+          prescriber_name_snapshot?: string | null
+          prescriber_qualifications_snapshot?: string | null
+          prescriber_reg_council_snapshot?: string | null
+          prescriber_reg_number_snapshot?: string | null
+          prescriber_reg_verified?: boolean
+          prescriber_specialization_snapshot?: string | null
+          prescription_code?: string | null
+          status?: Database["public"]["Enums"]["prescription_status"]
+          superseded_at?: string | null
+          superseded_by?: string | null
+          superseded_reason?: string | null
+          supersedes_prescription_id?: string | null
+          updated_at?: string
+          visit_id: string
+        }
+        Update: {
+          clinic_address_snapshot?: string | null
+          clinic_doctor_id?: string
+          clinic_id?: string
+          clinic_name_snapshot?: string | null
+          clinic_phone_snapshot?: string | null
+          created_at?: string
+          created_by?: string | null
+          doctor_profile_id?: string
+          doctor_user_id?: string
+          general_instructions?: string | null
+          id?: string
+          issued_at?: string | null
+          issued_by?: string | null
+          patient_id?: string
+          prescriber_name_snapshot?: string | null
+          prescriber_qualifications_snapshot?: string | null
+          prescriber_reg_council_snapshot?: string | null
+          prescriber_reg_number_snapshot?: string | null
+          prescriber_reg_verified?: boolean
+          prescriber_specialization_snapshot?: string | null
+          prescription_code?: string | null
+          status?: Database["public"]["Enums"]["prescription_status"]
+          superseded_at?: string | null
+          superseded_by?: string | null
+          superseded_reason?: string | null
+          supersedes_prescription_id?: string | null
+          updated_at?: string
+          visit_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visit_prescriptions_clinic_doctor_fkey"
+            columns: [
+              "clinic_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "doctor_profile_id",
+              "user_id",
+            ]
+          },
+          {
+            foreignKeyName: "visit_prescriptions_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_prescriptions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_prescriptions_issued_by_fkey"
+            columns: ["issued_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_prescriptions_patient_fkey"
+            columns: ["clinic_id", "patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "visit_prescriptions_superseded_by_fkey"
+            columns: ["superseded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_prescriptions_supersedes_composite_fkey"
+            columns: [
+              "clinic_id",
+              "visit_id",
+              "patient_id",
+              "supersedes_prescription_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "visit_prescriptions"
+            referencedColumns: ["clinic_id", "visit_id", "patient_id", "id"]
+          },
+          {
+            foreignKeyName: "visit_prescriptions_visit_composite_fkey"
+            columns: [
+              "clinic_id",
+              "visit_id",
+              "patient_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "patient_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+          },
+        ]
+      }
+      visit_vitals: {
+        Row: {
+          bmi_kg_m2: number | null
+          bp_diastolic_mmhg: number | null
+          bp_systolic_mmhg: number | null
+          clinic_id: string
+          created_at: string
+          height_cm: number | null
+          id: string
+          is_voided: boolean
+          notes: string | null
+          pulse_bpm: number | null
+          recorded_at: string
+          recorded_by: string | null
+          respiratory_rate: number | null
+          spo2_pct: number | null
+          temperature_c: number | null
+          visit_id: string
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
+          weight_kg: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          bmi_kg_m2?: number | null
+          bp_diastolic_mmhg?: number | null
+          bp_systolic_mmhg?: number | null
+          clinic_id: string
+          created_at?: string
+          height_cm?: number | null
+          id?: string
+          is_voided?: boolean
+          notes?: string | null
+          pulse_bpm?: number | null
+          recorded_at?: string
+          recorded_by?: string | null
+          respiratory_rate?: number | null
+          spo2_pct?: number | null
+          temperature_c?: number | null
+          visit_id: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+          weight_kg?: number | null
+        }
+        Update: {
+          bmi_kg_m2?: number | null
+          bp_diastolic_mmhg?: number | null
+          bp_systolic_mmhg?: number | null
+          clinic_id?: string
+          created_at?: string
+          height_cm?: number | null
+          id?: string
+          is_voided?: boolean
+          notes?: string | null
+          pulse_bpm?: number | null
+          recorded_at?: string
+          recorded_by?: string | null
+          respiratory_rate?: number | null
+          spo2_pct?: number | null
+          temperature_c?: number | null
+          visit_id?: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+          weight_kg?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visit_vitals_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_vitals_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visit_vitals_visit_fkey"
+            columns: ["clinic_id", "visit_id"]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "visit_vitals_voided_by_fkey"
+            columns: ["voided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -1177,6 +1997,21 @@ export type Database = {
     Functions: {
       accept_clinic_invitation: {
         Args: { p_token_hash: string }
+        Returns: Json
+      }
+      amend_finalized_visit: {
+        Args: {
+          p_amendment_text: string
+          p_clinic_id: string
+          p_correction_type: string
+          p_expected_visit_version: number
+          p_idempotency_key: string
+          p_reason_text: string
+          p_replacement_general_instructions?: string
+          p_replacement_items?: Json
+          p_target_section: string
+          p_visit_id: string
+        }
         Returns: Json
       }
       associate_doctor_with_clinic: {
@@ -1323,6 +2158,17 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      finalize_patient_visit: {
+        Args: {
+          p_clinic_id: string
+          p_confirm_finalize: boolean
+          p_expected_appointment_version: number
+          p_expected_visit_version: number
+          p_idempotency_key: string
+          p_visit_id: string
+        }
+        Returns: Json
+      }
       get_account_portal_status: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1366,6 +2212,20 @@ export type Database = {
           previous_status: Database["public"]["Enums"]["appointment_status"]
           reason_code: Database["public"]["Enums"]["appointment_change_reason"]
           timezone: string
+        }[]
+      }
+      get_appointment_visit_stub: {
+        Args: { p_appointment_id: string; p_clinic_id: string }
+        Returns: {
+          can_open_clinical_workspace: boolean
+          can_start_consultation: boolean
+          clinic_today: string
+          has_visit: boolean
+          visit_code: string
+          visit_finalized_at: string
+          visit_id: string
+          visit_started_at: string
+          visit_status: Database["public"]["Enums"]["visit_status"]
         }[]
       }
       get_associable_clinic_doctors: {
@@ -1482,6 +2342,21 @@ export type Database = {
           upcoming_7_days_scheduled: number
         }[]
       }
+      get_clinic_appointment_operational_summary: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          clinic_id: string
+          clinic_timezone: string
+          clinic_today: string
+          scope: string
+          today_cancelled: number
+          today_completed: number
+          today_in_progress: number
+          today_scheduled: number
+          today_total: number
+          upcoming_7_days_scheduled: number
+        }[]
+      }
       get_clinic_appointment_summary: {
         Args: { p_clinic_id: string }
         Returns: {
@@ -1579,6 +2454,12 @@ export type Database = {
           status: Database["public"]["Enums"]["appointment_status"]
           timezone: string
           updated_at: string
+        }[]
+      }
+      get_clinic_clinical_consultation_status: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          clinical_consultations_enabled: boolean
         }[]
       }
       get_clinic_doctor_details: {
@@ -1702,6 +2583,12 @@ export type Database = {
           status: Database["public"]["Enums"]["clinic_member_status"]
           updated_at: string
           user_id: string
+        }[]
+      }
+      get_clinical_consultation_launch_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          global_launch_enabled: boolean
         }[]
       }
       get_doctor_available_slots: {
@@ -2037,6 +2924,51 @@ export type Database = {
           years_of_experience: number
         }[]
       }
+      get_patient_visit: {
+        Args: {
+          p_appointment_id?: string
+          p_clinic_id: string
+          p_visit_id?: string
+        }
+        Returns: Json
+      }
+      get_patient_visit_history: {
+        Args: {
+          p_clinic_id: string
+          p_cursor_id?: string
+          p_cursor_started_at?: string
+          p_limit?: number
+          p_patient_id: string
+        }
+        Returns: {
+          active_prescription_code: string
+          active_prescription_id: string
+          amendment_count: number
+          appointment_code: string
+          appointment_id: string
+          blood_group: Database["public"]["Enums"]["patient_blood_group"]
+          chief_complaints: string
+          clinic_doctor_id: string
+          clinic_id: string
+          confirmed_allergies: string
+          diagnoses_summary: string[]
+          doctor_name: string
+          doctor_specialization: string
+          finalized_at: string
+          has_more: boolean
+          investigations_count: number
+          is_own_visit: boolean
+          prescription_items_count: number
+          primary_diagnosis: string
+          recommended_follow_up_date: string
+          started_at: string
+          timezone: string
+          visit_code: string
+          visit_date: string
+          visit_id: string
+          visit_status: Database["public"]["Enums"]["visit_status"]
+        }[]
+      }
       get_public_clinic_booking_profile: {
         Args: { p_clinic_slug: string }
         Returns: {
@@ -2109,6 +3041,10 @@ export type Database = {
           profiles_count: number
         }[]
       }
+      get_visit_prescription: {
+        Args: { p_clinic_id: string; p_prescription_id: string }
+        Returns: Json
+      }
       inspect_clinic_invitation: {
         Args: { p_token_hash: string }
         Returns: {
@@ -2178,6 +3114,36 @@ export type Database = {
       }
       revoke_clinic_invitation: {
         Args: { p_invitation_id: string }
+        Returns: Json
+      }
+      save_visit_vitals: {
+        Args: {
+          p_bp_diastolic_mmhg?: number
+          p_bp_systolic_mmhg?: number
+          p_clinic_id: string
+          p_expected_version: number
+          p_height_cm?: number
+          p_idempotency_key: string
+          p_mode?: string
+          p_notes?: string
+          p_pulse_bpm?: number
+          p_respiratory_rate?: number
+          p_spo2_pct?: number
+          p_temperature_c?: number
+          p_visit_id: string
+          p_void_reason?: string
+          p_void_vital_id?: string
+          p_weight_kg?: number
+        }
+        Returns: Json
+      }
+      start_patient_visit: {
+        Args: {
+          p_appointment_id: string
+          p_clinic_id: string
+          p_expected_appointment_version: number
+          p_idempotency_key: string
+        }
         Returns: Json
       }
       update_clinic_appointment_policies: {
@@ -2276,6 +3242,31 @@ export type Database = {
         }
         Returns: Json
       }
+      update_patient_visit_draft: {
+        Args: {
+          p_blood_group?: Database["public"]["Enums"]["patient_blood_group"]
+          p_chief_complaints?: string
+          p_clinic_id: string
+          p_clinical_assessment?: string
+          p_clinical_examination?: string
+          p_confirmed_allergies?: string
+          p_confirmed_medical_history?: string
+          p_diagnoses?: Json
+          p_expected_version: number
+          p_follow_up_instructions?: string
+          p_history_of_present_illness?: string
+          p_idempotency_key: string
+          p_investigations?: Json
+          p_prescription_general_instructions?: string
+          p_prescription_items?: Json
+          p_recommended_follow_up_date?: string
+          p_reported_allergies?: string
+          p_reported_medical_history?: string
+          p_treatment_plan?: string
+          p_visit_id: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       appointment_booking_source: "staff" | "walk_in" | "online"
@@ -2290,7 +3281,12 @@ export type Database = {
         | "duplicate_booking"
         | "administrative_cancellation"
         | "patient_requested_via_desk"
-      appointment_event_type: "created" | "rescheduled" | "cancelled"
+      appointment_event_type:
+        | "created"
+        | "rescheduled"
+        | "cancelled"
+        | "consultation_started"
+        | "consultation_completed"
       appointment_status:
         | "scheduled"
         | "checked_in"
@@ -2302,6 +3298,14 @@ export type Database = {
       clinic_member_status: "active" | "inactive" | "suspended"
       clinic_role: "owner" | "manager" | "doctor" | "receptionist"
       clinic_status: "active" | "inactive" | "suspended"
+      diagnosis_certainty: "provisional" | "confirmed"
+      diagnosis_type: "primary" | "secondary"
+      investigation_category:
+        | "laboratory"
+        | "imaging"
+        | "diagnostic_procedure"
+        | "other"
+      investigation_urgency: "routine" | "urgent"
       invitation_status: "pending" | "accepted" | "revoked" | "expired"
       online_verification_mode: "email_otp"
       patient_account_link_relation:
@@ -2313,6 +3317,16 @@ export type Database = {
         | "guardian"
         | "other"
       patient_account_link_status: "active" | "revoked"
+      patient_blood_group:
+        | "A+"
+        | "A-"
+        | "B+"
+        | "B-"
+        | "AB+"
+        | "AB-"
+        | "O+"
+        | "O-"
+        | "unknown"
       patient_contact_relation:
         | "parent"
         | "spouse"
@@ -2322,6 +3336,7 @@ export type Database = {
         | "other"
       patient_gender: "male" | "female" | "other" | "prefer_not_to_say"
       patient_status: "active" | "archived"
+      prescription_status: "draft" | "issued" | "superseded"
       schedule_exception_reason:
         | "doctor_leave"
         | "clinic_holiday"
@@ -2329,6 +3344,7 @@ export type Database = {
         | "extra_hours"
         | "schedule_override"
       schedule_exception_type: "full_day_off" | "custom_window"
+      visit_status: "draft" | "finalized"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -2469,7 +3485,13 @@ export const Constants = {
         "administrative_cancellation",
         "patient_requested_via_desk",
       ],
-      appointment_event_type: ["created", "rescheduled", "cancelled"],
+      appointment_event_type: [
+        "created",
+        "rescheduled",
+        "cancelled",
+        "consultation_started",
+        "consultation_completed",
+      ],
       appointment_status: [
         "scheduled",
         "checked_in",
@@ -2482,6 +3504,15 @@ export const Constants = {
       clinic_member_status: ["active", "inactive", "suspended"],
       clinic_role: ["owner", "manager", "doctor", "receptionist"],
       clinic_status: ["active", "inactive", "suspended"],
+      diagnosis_certainty: ["provisional", "confirmed"],
+      diagnosis_type: ["primary", "secondary"],
+      investigation_category: [
+        "laboratory",
+        "imaging",
+        "diagnostic_procedure",
+        "other",
+      ],
+      investigation_urgency: ["routine", "urgent"],
       invitation_status: ["pending", "accepted", "revoked", "expired"],
       online_verification_mode: ["email_otp"],
       patient_account_link_relation: [
@@ -2494,6 +3525,17 @@ export const Constants = {
         "other",
       ],
       patient_account_link_status: ["active", "revoked"],
+      patient_blood_group: [
+        "A+",
+        "A-",
+        "B+",
+        "B-",
+        "AB+",
+        "AB-",
+        "O+",
+        "O-",
+        "unknown",
+      ],
       patient_contact_relation: [
         "parent",
         "spouse",
@@ -2504,6 +3546,7 @@ export const Constants = {
       ],
       patient_gender: ["male", "female", "other", "prefer_not_to_say"],
       patient_status: ["active", "archived"],
+      prescription_status: ["draft", "issued", "superseded"],
       schedule_exception_reason: [
         "doctor_leave",
         "clinic_holiday",
@@ -2512,7 +3555,7 @@ export const Constants = {
         "schedule_override",
       ],
       schedule_exception_type: ["full_day_off", "custom_window"],
+      visit_status: ["draft", "finalized"],
     },
   },
 } as const
-

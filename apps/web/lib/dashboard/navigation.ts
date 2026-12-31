@@ -164,7 +164,18 @@ export function buildDashboardHref(basePath: string, clinicId: string): string {
   if (!clinicId) {
     return basePath;
   }
-  return `${basePath}?clinic=${encodeURIComponent(clinicId)}`;
+  const hashIndex = basePath.indexOf("#");
+  const hash = hashIndex >= 0 ? basePath.slice(hashIndex) : "";
+  const pathAndQuery = hashIndex >= 0 ? basePath.slice(0, hashIndex) : basePath;
+  const queryIndex = pathAndQuery.indexOf("?");
+  const pathname =
+    queryIndex >= 0 ? pathAndQuery.slice(0, queryIndex) : pathAndQuery;
+  const params = new URLSearchParams(
+    queryIndex >= 0 ? pathAndQuery.slice(queryIndex + 1) : ""
+  );
+  params.set("clinic", clinicId);
+  const qs = params.toString();
+  return `${pathname}${qs ? `?${qs}` : ""}${hash}`;
 }
 
 export function getAuthorizedNavGroups(role: ClinicRole): DashboardNavGroup[] {
@@ -203,7 +214,9 @@ export function getFutureClinicalModulesForRole(
 export function getActiveNavKey(pathname: string): string {
   if (
     pathname === "/dashboard/appointments" ||
-    pathname.startsWith("/dashboard/appointments/")
+    pathname.startsWith("/dashboard/appointments/") ||
+    pathname === "/dashboard/visits" ||
+    pathname.startsWith("/dashboard/visits/")
   ) {
     return "appointments";
   }
@@ -264,6 +277,22 @@ export function getDashboardBreadcrumbs(
       };
       if (pathname === "/dashboard/appointments/new") {
         return [workspaceRoot, appointmentsRoot, { label: "Book Appointment" }];
+      }
+      if (/^\/dashboard\/visits\/[^/]+\/prescription$/.test(pathname)) {
+        const parts = pathname.split("/");
+        const visitId = parts[3] ?? "";
+        return [
+          workspaceRoot,
+          appointmentsRoot,
+          {
+            label: "Consultation Record",
+            href: buildDashboardHref(`/dashboard/visits/${visitId}`, clinicId),
+          },
+          { label: "Printable Prescription" },
+        ];
+      }
+      if (pathname.startsWith("/dashboard/visits/")) {
+        return [workspaceRoot, appointmentsRoot, { label: "Clinical Consultation" }];
       }
       if (pathname !== "/dashboard/appointments") {
         return [workspaceRoot, appointmentsRoot, { label: "Appointment Details" }];

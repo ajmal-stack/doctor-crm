@@ -28,6 +28,8 @@ export interface AppointmentSummaryData {
   clinicToday: string;
   todayTotal: number;
   todayScheduled: number;
+  todayInProgress: number;
+  todayCompleted: number;
   todayCancelled: number;
   upcoming7DaysScheduled: number;
   scope: "clinic" | "own";
@@ -301,7 +303,7 @@ export async function loadClinicAppointmentSummary(
   }
 
   const { data, error } = await supabase.rpc(
-    "get_clinic_appointment_lifecycle_summary",
+    "get_clinic_appointment_operational_summary",
     {
       p_clinic_id: clinicId,
     }
@@ -331,6 +333,8 @@ export async function loadClinicAppointmentSummary(
       clinicToday: row.clinic_today,
       todayTotal: row.today_total,
       todayScheduled: row.today_scheduled,
+      todayInProgress: row.today_in_progress,
+      todayCompleted: row.today_completed,
       todayCancelled: row.today_cancelled,
       upcoming7DaysScheduled: row.upcoming_7_days_scheduled,
       scope: row.scope === "own" ? "own" : "clinic",

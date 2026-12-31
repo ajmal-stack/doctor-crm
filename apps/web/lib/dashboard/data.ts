@@ -20,6 +20,10 @@ export interface OverviewMetrics {
   activeStaffCount: number | null;
   pendingInvitationsCount: number | null;
   appointmentsTodayCount: number | null;
+  appointmentsScheduledTodayCount: number | null;
+  appointmentsInProgressTodayCount: number | null;
+  appointmentsCompletedTodayCount: number | null;
+  appointmentsCancelledTodayCount: number | null;
   appointmentsUpcoming7DaysCount: number | null;
   appointmentsScope: "clinic" | "own" | null;
 }
@@ -95,7 +99,7 @@ export async function loadAuthorizedOverviewMetrics(
           .gt("expires_at", new Date().toISOString())
       : Promise.resolve({ count: null, error: null }),
     canViewAppointments
-      ? supabase.rpc("get_clinic_appointment_summary", {
+      ? supabase.rpc("get_clinic_appointment_operational_summary", {
           p_clinic_id: clinicId,
         })
       : Promise.resolve({ data: null, error: null }),
@@ -121,6 +125,18 @@ export async function loadAuthorizedOverviewMetrics(
         ? invitesResult.count
         : null,
     appointmentsTodayCount: summaryRow ? summaryRow.today_total : null,
+    appointmentsScheduledTodayCount: summaryRow
+      ? summaryRow.today_scheduled
+      : null,
+    appointmentsInProgressTodayCount: summaryRow
+      ? summaryRow.today_in_progress
+      : null,
+    appointmentsCompletedTodayCount: summaryRow
+      ? summaryRow.today_completed
+      : null,
+    appointmentsCancelledTodayCount: summaryRow
+      ? summaryRow.today_cancelled
+      : null,
     appointmentsUpcoming7DaysCount: summaryRow
       ? summaryRow.upcoming_7_days_scheduled
       : null,

@@ -70,7 +70,10 @@ function getEventTone(eventType: AppointmentEventType): SemanticTone {
     case "created":
       return "info";
     case "rescheduled":
+    case "consultation_started":
       return "warning";
+    case "consultation_completed":
+      return "success";
     case "cancelled":
       return "error";
   }
@@ -82,6 +85,10 @@ function getEventTitle(eventType: AppointmentEventType): string {
       return "Appointment Scheduled";
     case "rescheduled":
       return "Appointment Rescheduled";
+    case "consultation_started":
+      return "Consultation Started";
+    case "consultation_completed":
+      return "Consultation Completed";
     case "cancelled":
       return "Appointment Cancelled";
   }
@@ -90,8 +97,10 @@ function getEventTitle(eventType: AppointmentEventType): string {
 function getEventDot(eventType: AppointmentEventType): React.ReactNode {
   switch (eventType) {
     case "created":
+    case "consultation_completed":
       return <CheckCircleOutlined className="text-teal-700" />;
     case "rescheduled":
+    case "consultation_started":
       return <SwapOutlined className="text-amber-600" />;
     case "cancelled":
       return <CloseCircleOutlined className="text-red-600" />;
