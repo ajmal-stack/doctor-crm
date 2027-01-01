@@ -10,6 +10,7 @@ import type {
   PatientGender,
   PatientStatus,
 } from "@/lib/rbac/permissions";
+import type { DirectoryAppointmentQueueStub } from "@/lib/queue/data";
 import {
   isRateLimitedError,
   type ParsedRpcError,
@@ -28,9 +29,11 @@ export interface AppointmentSummaryData {
   clinicToday: string;
   todayTotal: number;
   todayScheduled: number;
+  todayCheckedIn: number;
   todayInProgress: number;
   todayCompleted: number;
   todayCancelled: number;
+  todayNoShow: number;
   upcoming7DaysScheduled: number;
   scope: "clinic" | "own";
 }
@@ -172,6 +175,7 @@ export interface AppointmentDirectoryPageData {
   rows: AppointmentDirectoryRow[];
   hasMore: boolean;
   nextCursor: AppointmentKeysetCursor | null;
+  queueStubs?: Record<string, DirectoryAppointmentQueueStub>;
 }
 
 export type AppointmentReadResult<T> =
@@ -303,7 +307,7 @@ export async function loadClinicAppointmentSummary(
   }
 
   const { data, error } = await supabase.rpc(
-    "get_clinic_appointment_operational_summary",
+    "get_clinic_appointment_operational_summary_v2",
     {
       p_clinic_id: clinicId,
     }
@@ -333,9 +337,11 @@ export async function loadClinicAppointmentSummary(
       clinicToday: row.clinic_today,
       todayTotal: row.today_total,
       todayScheduled: row.today_scheduled,
+      todayCheckedIn: row.today_checked_in,
       todayInProgress: row.today_in_progress,
       todayCompleted: row.today_completed,
       todayCancelled: row.today_cancelled,
+      todayNoShow: row.today_no_show,
       upcoming7DaysScheduled: row.upcoming_7_days_scheduled,
       scope: row.scope === "own" ? "own" : "clinic",
     },

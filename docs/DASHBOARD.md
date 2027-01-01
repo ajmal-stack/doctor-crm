@@ -91,7 +91,7 @@ Centralized navigation helpers reside in `apps/web/lib/dashboard/navigation.ts` 
    - `Staff Management` (`/dashboard/staff`, requires `staff.view`) — `owner`, `manager` only
    - `Appointments` (`/dashboard/appointments`, requires `appointments.view` or `appointments.view_own`) — `owner`, `manager`, and `receptionist` (clinic directory, `'cancelled'` filtering, `Cancelled Today` KPI card, staff/walk-in booking, cancel & reschedule modals, and lifecycle timelines), `doctor` (read-only own active appointments & timelines with masked contact info) *(Phases 3.4–3.6; `/new`, `/[appointmentId]`)*
 2. **Clinical Modules — Future** *(non-interactive `Coming Soon` items with `aria-disabled="true"`)*
-   - `Live Queue` (`queues.manage`)
+   - `Live Queue` (`queues.view` or `queues.view_own` via `/dashboard/queue` & `/dashboard/queue/tokens/[tokenId]/slip`; fail-closed `FEATURE_DISABLED` empty state unless clinic is QA-allowlisted or globally enabled)
 3. **Management — Future** *(non-interactive `Coming Soon` items filtered by role)*
    - `Display Devices` (`staff.view`) — `owner`, `manager`
    - `Reports` (`staff.view`) — `owner`, `manager`
@@ -118,7 +118,7 @@ Navigation visibility is strictly a UI presentation layer; enforcement remains s
   - `pendingInvitationsCount` is queried (`head: true`, `status = 'pending'` and `expires_at > now()`) only when `hasClinicPermission(role, "staff.invitation.view")` is true (`owner` only).
   - `appointmentsTodayCount` and `appointmentsUpcoming7DaysCount` are fetched via `get_clinic_appointment_summary` (`appointment_summary_read`, scoped `'clinic'` for `owner`/`manager`/`receptionist` and `'own'` for active `doctor` practitioners).
   - Ordinary `doctor` and `receptionist` sessions never trigger directory or invitation count queries and never receive directory metrics in props.
-- **Role-Scoped Overview Summary Reads:** Staff and invitation overview counts use direct RLS-protected `clinic_members` and `clinic_invitations` queries without counter writes, while authorized appointment summary tiles invoke `get_clinic_appointment_operational_summary` (`appointment_summary_read` `120` / `600s` per `clinic:user`) returning strictly operational status breakdowns (`Scheduled`, `In Progress`, `Completed`, `Cancelled`) without clinical PHI.
+- **Role-Scoped Overview Summary Reads:** Staff and invitation overview counts use direct RLS-protected `clinic_members` and `clinic_invitations` queries without counter writes, while authorized appointment summary tiles invoke `get_clinic_appointment_operational_summary_v2` (`appointment_summary_read` `120` / `600s` per `clinic:user`) returning strictly operational status breakdowns (`Scheduled`, `Checked In`, `In Progress`, `Completed`, `Cancelled`, `No Show`) without clinical PHI.
 - **Clinic Configuration & Policies (`/dashboard/clinic`):** `/dashboard/clinic` renders read-only clinic profile metadata for all active staff plus owner-only `ClinicOnlineBookingSettingsCard` (`update_clinic_online_booking_settings`) and `ClinicAppointmentPoliciesCard` (`update_clinic_appointment_policies`, protected by `useUnsavedChangesGuard` and optimistic `policy_version`). Direct table `INSERT`/`UPDATE`/`DELETE` remain revoked in PostgreSQL.
 - **Constrained Profile Updates (`apps/web/lib/profile/validation.ts` & `actions.ts`):**
   - `updateOwnProfileAction` verifies authentication via `getCurrentUser()`, normalizes and validates only `(fullName, phone, avatarUrl)`, and updates `public.profiles` scoped to `.eq("id", user.id)`.
@@ -173,3 +173,12 @@ Navigation visibility is strictly a UI presentation layer; enforcement remains s
 5. **Privileged Multi-Session Concurrency Testing:** Complete `service_role`/multi-session race verification in an authorized staging environment.
 6. **Infrastructure-Level Invitation Token Log Redaction:** Configure proxy/CDN/edge query-parameter redaction for initial `?token=...` requests hitting `/invite/accept`.
 7. **Public Endpoint Abuse Protection:** Add edge/WAF rate limiting complementing PostgreSQL RPC throttling for read routes and SSR page loads.
+
+
+---
+
+## Phase 4.1 Live Queue Workspace & Printable Token Slips
+
+- **Activated Route (`/dashboard/queue`):** Moved **Live Queue** out of placeholder stubs into the active `Workspace` group (`queues.view` for `owner`/`manager`/`receptionist`; `queues.view_own` read-only view for active doctors). Shows clinic-scoped daily stats, **Ready to Check In Today**, doctor queue selector, waiting/in-consultation/completed/no-show/cancelled token list, stale prior-day banner & manual closing (owner/manager), queue pause/resume/room-label controls (`update_clinic_queue_settings`), and past-due unchecked-in appointment no-show marking.
+- **Printable Token Slip Route (`/dashboard/queue/tokens/[tokenId]/slip`):** Supports **58mm**, **80mm** thermal, and **A4** `@media print` stylesheets without rendering bare `<header>` elements that global print rules hide, strictly omitting patient name/phone/clinical data and reprinting cleanly without counter increments.
+- **Clinic Switcher Guard:** Switching clinics cleanly checks `queues.view | queues.view_own` and remounts `QueueWorkspaceView` via `key={clinic.id}` so cached idempotency keys and clinic state never leak across clinics. See [`docs/QUEUE-OPERATIONS.md`](./QUEUE-OPERATIONS.md).

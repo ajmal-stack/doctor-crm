@@ -35,6 +35,7 @@ import {
   getClinicRoleDescription,
   getClinicRoleLabel,
   getMemberStatusLabel,
+  hasAnyClinicPermission,
   hasClinicPermission,
 } from "@/lib/rbac/permissions";
 import {
@@ -161,7 +162,7 @@ export function OverviewView({
               value={metrics.appointmentsTodayCount}
               hint={
                 metrics.appointmentsScheduledTodayCount !== null
-                  ? `Scheduled ${metrics.appointmentsScheduledTodayCount} · In Progress ${metrics.appointmentsInProgressTodayCount ?? 0} · Completed ${metrics.appointmentsCompletedTodayCount ?? 0} · Cancelled ${metrics.appointmentsCancelledTodayCount ?? 0}`
+                  ? `Scheduled ${metrics.appointmentsScheduledTodayCount} · Checked In ${metrics.appointmentsCheckedInTodayCount ?? 0} · In Progress ${metrics.appointmentsInProgressTodayCount ?? 0} · Completed ${metrics.appointmentsCompletedTodayCount ?? 0} · Cancelled ${metrics.appointmentsCancelledTodayCount ?? 0} · No Show ${metrics.appointmentsNoShowTodayCount ?? 0}`
                   : metrics.appointmentsUpcoming7DaysCount !== null
                     ? `${metrics.appointmentsUpcoming7DaysCount} scheduled next 7 days`
                     : "View appointment schedule"
@@ -351,6 +352,24 @@ export function OverviewView({
                   hasClinicPermission(role, "appointments.create")
                     ? "Open appointments"
                     : "View my schedule"
+                }
+              />
+            ) : null}
+
+            {hasAnyClinicPermission(role, ["queues.view", "queues.view_own"]) ? (
+              <QuickActionCard
+                title="Live Queue"
+                description={
+                  hasClinicPermission(role, "queues.checkin")
+                    ? "Check in arriving patients, issue tokens, print slips, and track waiting queues."
+                    : "Monitor patients waiting in your doctor queue today."
+                }
+                href={buildDashboardHref("/dashboard/queue", clinic.id)}
+                icon={<ApartmentOutlined />}
+                actionLabel={
+                  hasClinicPermission(role, "queues.checkin")
+                    ? "Open live queue"
+                    : "View my queue"
                 }
               />
             ) : null}

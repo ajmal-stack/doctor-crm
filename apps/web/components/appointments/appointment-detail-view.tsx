@@ -6,11 +6,15 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeftOutlined,
   CalendarOutlined,
+  CheckCircleOutlined,
   CloseCircleOutlined,
   FileTextOutlined,
   HistoryOutlined,
   MedicineBoxOutlined,
   PlayCircleOutlined,
+  PrinterOutlined,
+  RollbackOutlined,
+  StopOutlined,
   SwapOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -27,6 +31,12 @@ import {
   StatusBadge,
   type SemanticTone,
 } from "@/components/dashboard/ui-primitives";
+import {
+  MarkAppointmentNoShowModal,
+  MarkTokenNoShowModal,
+  UndoCheckInModal,
+} from "@/components/queue/queue-action-modals";
+import { TokenConfirmationModal } from "@/components/queue/token-confirmation-modal";
 import type { AppointmentMutationResultPayload } from "@/lib/appointments/actions";
 import type {
   AppointmentDetailRecord,
@@ -42,11 +52,21 @@ import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
 import { formatPatientAgeSummary } from "@/lib/patients/validation";
 import {
+  checkInAppointmentAction,
+  type CheckInResultPayload,
+} from "@/lib/queue/actions";
+import type { AppointmentQueueStub } from "@/lib/queue/data";
+import {
+  formatTokenIssuedTime,
+  resolveQueueMutationIdempotencyKey,
+} from "@/lib/queue/validation";
+import {
   type AppointmentStatus,
   type ClinicRole,
   getAppointmentBookingSourceLabel,
   getAppointmentStatusLabel,
   getPatientGenderLabel,
+  getQueueTokenStatusLabel,
   getVisitStatusLabel,
   hasClinicPermission,
 } from "@/lib/rbac/permissions";
@@ -97,6 +117,8 @@ export function AppointmentDetailView({
   historyError = null,
   visitStub = null,
   clinicalConsultationsEnabled = true,
+  queueStub = null,
+  queueOperationsEnabled = false,
 }: {
   clinicId: string;
   clinicName: string;
@@ -108,6 +130,8 @@ export function AppointmentDetailView({
   historyError?: string | null;
   visitStub?: AppointmentVisitStub | null;
   clinicalConsultationsEnabled?: boolean;
+  queueStub?: AppointmentQueueStub | null;
+  queueOperationsEnabled?: boolean;
 }) {
   const router = useRouter();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -119,6 +143,17 @@ export function AppointmentDetailView({
     key: null,
     sig: null,
   });
+
+  const [isCheckingIn, startCheckInTransition] = useTransition();
+  const checkInIdemRef = useRef<{ key: string | null; sig: string | null }>({
+    key: null,
+    sig: null,
+  });
+  const [confirmedToken, setConfirmedToken] =
+    useState<CheckInResultPayload | null>(null);
+  const [undoOpen, setUndoOpen] = useState(false);
+  const [tokenNoShowOpen, setTokenNoShowOpen] = useState(false);
+  const [apptNoShowOpen, setApptNoShowOpen] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 60_000);
@@ -145,6 +180,13 @@ export function AppointmentDetailView({
     currentRole,
     "appointments.history.view"
   );
+  const canCheckInPerm = hasClinicPermission(currentRole, "queues.checkin");
+  const canUndoCheckInPerm = hasClinicPermission(
+    currentRole,
+    "queues.undo_checkin"
+  );
+  const canNoShowPerm = hasClinicPermission(currentRole, "queues.no_show");
+  const canPrintSlipPerm = hasClinicPermission(currentRole, "queues.slip.print");
 
   const isDoctorRestricted =
     appointment.doctorStatus !== "active" ||
@@ -152,8 +194,12 @@ export function AppointmentDetailView({
 
   const hasAppointmentStarted =
     new Date(appointment.startAt).getTime() <= nowMs;
+  const hasAppointmentEnded = new Date(appointment.endAt).getTime() <= nowMs;
   const isScheduled = appointment.status === "scheduled";
-  const canSubmitCancel = canCancel && isScheduled && !hasAppointmentStarted;
+  const isCheckedIn = appointment.status === "checked_in";
+  const canSubmitCancel =
+    canCancel &&
+    ((isScheduled && !hasAppointmentStarted) || isCheckedIn);
   const canSubmitReschedule =
     canReschedule &&
     isScheduled &&
@@ -161,6 +207,12 @@ export function AppointmentDetailView({
     appointment.patientStatus === "active" &&
     !isDoctorRestricted &&
     appointment.rescheduleCount < 100;
+  const canSubmitAppointmentNoShow =
+    canNoShowPerm &&
+    isScheduled &&
+    (queueOperationsEnabled
+      ? Boolean(queueStub?.canMarkAppointmentNoShow)
+      : hasAppointmentEnded);
 
   const rescheduleBlockHint = !isScheduled
     ? null
@@ -244,6 +296,64 @@ export function AppointmentDetailView({
     });
   };
 
+  const handleCheckIn = () => {
+    setStartVisitError(null);
+    const resolved = resolveQueueMutationIdempotencyKey({
+      previousKey: checkInIdemRef.current.key,
+      previousSignature: checkInIdemRef.current.sig,
+      nextSignatureObj: {
+        op: "check_in",
+        clinicId,
+        appointmentId: appointment.id,
+        expectedAppointmentVersion: appointment.version,
+      },
+      generateKey: () => crypto.randomUUID(),
+    });
+    checkInIdemRef.current = { key: resolved.key, sig: resolved.signature };
+
+    startCheckInTransition(async () => {
+      try {
+        const res = await checkInAppointmentAction({
+          clinicId,
+          appointmentId: appointment.id,
+          expectedAppointmentVersion: appointment.version,
+          idempotencyKey: resolved.key,
+        });
+
+        if (!res.ok || !res.data) {
+          setStartVisitError(
+            res.message ?? "Unable to check in patient for this appointment."
+          );
+          return;
+        }
+
+        checkInIdemRef.current = { key: null, sig: null };
+        setConfirmedToken(res.data);
+        setMutationNotice({
+          type: "success",
+          title: `Checked in — Token #${res.data.tokenDisplay}`,
+          description: res.data.idempotentReplay
+            ? "Existing check-in token returned."
+            : "Queue token generated atomically.",
+        });
+        router.refresh();
+      } catch {
+        setStartVisitError(
+          "Connection was interrupted during check-in. Click Check In Patient again to safely confirm or refresh the page."
+        );
+      }
+    });
+  };
+
+  const handleQueueModalSuccess = (msg: string) => {
+    setMutationNotice({
+      type: "success",
+      title: msg,
+      description: "Appointment and queue records updated.",
+    });
+    router.refresh();
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -255,6 +365,13 @@ export function AppointmentDetailView({
               label={getAppointmentStatusLabel(appointment.status)}
               tone={getStatusTone(appointment.status)}
             />
+            {queueOperationsEnabled &&
+            queueStub?.hasActiveToken &&
+            queueStub.tokenDisplay ? (
+              <Tag color="cyan" className="m-0 font-mono">
+                Token #{queueStub.tokenDisplay}
+              </Tag>
+            ) : null}
             {appointment.rescheduleCount > 0 ? (
               <Tag color="purple" className="m-0">
                 Rescheduled {appointment.rescheduleCount}x
@@ -267,6 +384,61 @@ export function AppointmentDetailView({
             <Link href={buildDashboardHref("/dashboard/appointments", clinicId)}>
               <Button icon={<ArrowLeftOutlined />}>Back to Appointments</Button>
             </Link>
+            {queueOperationsEnabled && canCheckInPerm && queueStub?.canCheckIn ? (
+              <Button
+                type="primary"
+                icon={<CheckCircleOutlined />}
+                loading={isCheckingIn}
+                onClick={handleCheckIn}
+              >
+                Check In Patient
+              </Button>
+            ) : null}
+            {queueOperationsEnabled &&
+            canPrintSlipPerm &&
+            queueStub?.canPrintSlip &&
+            queueStub.tokenId ? (
+              <Link
+                href={buildDashboardHref(
+                  `/dashboard/queue/tokens/${queueStub.tokenId}/slip`,
+                  clinicId
+                )}
+              >
+                <Button icon={<PrinterOutlined />}>
+                  Print Token Slip (#{queueStub.tokenDisplay})
+                </Button>
+              </Link>
+            ) : null}
+            {queueOperationsEnabled &&
+            canUndoCheckInPerm &&
+            queueStub?.canUndoCheckIn ? (
+              <Button
+                icon={<RollbackOutlined />}
+                onClick={() => setUndoOpen(true)}
+              >
+                Undo Check-In
+              </Button>
+            ) : null}
+            {queueOperationsEnabled &&
+            canNoShowPerm &&
+            queueStub?.canMarkTokenNoShow ? (
+              <Button
+                danger
+                icon={<StopOutlined />}
+                onClick={() => setTokenNoShowOpen(true)}
+              >
+                Mark Token No-Show
+              </Button>
+            ) : null}
+            {canSubmitAppointmentNoShow ? (
+              <Button
+                danger
+                icon={<StopOutlined />}
+                onClick={() => setApptNoShowOpen(true)}
+              >
+                Mark No-Show
+              </Button>
+            ) : null}
             {clinicalConsultationsEnabled && visitStub?.canStartConsultation ? (
               <Button
                 type="primary"
@@ -303,13 +475,13 @@ export function AppointmentDetailView({
                 Reschedule
               </Button>
             ) : null}
-            {canCancel && isScheduled ? (
+            {canCancel && (isScheduled || isCheckedIn) ? (
               <Button
                 danger
                 icon={<CloseCircleOutlined />}
                 disabled={!canSubmitCancel}
                 title={
-                  hasAppointmentStarted
+                  isScheduled && hasAppointmentStarted
                     ? "Consultation start time has already passed."
                     : undefined
                 }
@@ -376,6 +548,32 @@ export function AppointmentDetailView({
         />
       ) : null}
 
+      {appointment.status === "no_show" ? (
+        <Alert
+          type="error"
+          showIcon
+          className="rounded-lg"
+          title="Appointment Marked as No-Show"
+          description="The patient did not complete check-in or consultation and the appointment slot closed as No Show."
+        />
+      ) : null}
+
+      {isCheckedIn && queueOperationsEnabled && queueStub?.hasActiveToken ? (
+        <Alert
+          type="info"
+          showIcon
+          className="rounded-lg"
+          title={`Checked In — Queue Token #${queueStub.tokenDisplay}`}
+          description={`Queue: ${queueStub.queueDisplayName ?? "Doctor Queue"}${
+            queueStub.roomLabel ? ` (${queueStub.roomLabel})` : ""
+          }${
+            queueStub.checkedInAt
+              ? ` · Checked in at ${formatTokenIssuedTime(queueStub.checkedInAt, appointment.timezone)}`
+              : ""
+          }. Rescheduling is disabled unless check-in is undone first.`}
+        />
+      ) : null}
+
       {isScheduled && rescheduleBlockHint && canReschedule ? (
         <Alert
           type="info"
@@ -432,6 +630,15 @@ export function AppointmentDetailView({
                   label={getAppointmentStatusLabel(appointment.status)}
                   tone={getStatusTone(appointment.status)}
                 />
+                {queueOperationsEnabled &&
+                queueStub?.hasToken &&
+                queueStub.tokenDisplay &&
+                queueStub.tokenStatus ? (
+                  <Tag color="cyan" className="m-0 font-mono text-[11px]">
+                    Token #{queueStub.tokenDisplay} ·{" "}
+                    {getQueueTokenStatusLabel(queueStub.tokenStatus)}
+                  </Tag>
+                ) : null}
                 {clinicalConsultationsEnabled &&
                 visitStub?.hasVisit &&
                 visitStub.visitStatus ? (
@@ -666,10 +873,63 @@ export function AppointmentDetailView({
           type="info"
           showIcon
           className="rounded-lg"
-          title="Clinical Consultation & Lifecycle Controls"
-          description="Scheduled appointments on the clinic's current date can be started by the assigned practitioner into an in-progress consultation and completed upon clinical finalization. Live queue tokens and check-in workflows belong to future Phase 4 enhancements."
+          title="Clinical Consultation & Queue Lifecycle"
+          description="Eligible same-day appointments can be checked in into a daily doctor queue token and started directly into a clinical consultation by the assigned doctor."
         />
       ) : null}
+
+      <TokenConfirmationModal
+        open={Boolean(confirmedToken)}
+        clinicId={clinicId}
+        result={confirmedToken}
+        onClose={() => setConfirmedToken(null)}
+      />
+
+      {queueStub?.tokenId &&
+      queueStub.tokenDisplay &&
+      queueStub.tokenVersion ? (
+        <>
+          <UndoCheckInModal
+            open={undoOpen}
+            onClose={() => setUndoOpen(false)}
+            clinicId={clinicId}
+            target={{
+              tokenId: queueStub.tokenId,
+              tokenDisplay: queueStub.tokenDisplay,
+              tokenVersion: queueStub.tokenVersion,
+              appointmentCode: appointment.appointmentCode,
+              patientFullName: appointment.patientFullName,
+            }}
+            onSuccess={handleQueueModalSuccess}
+          />
+          <MarkTokenNoShowModal
+            open={tokenNoShowOpen}
+            onClose={() => setTokenNoShowOpen(false)}
+            clinicId={clinicId}
+            target={{
+              tokenId: queueStub.tokenId,
+              tokenDisplay: queueStub.tokenDisplay,
+              tokenVersion: queueStub.tokenVersion,
+              appointmentCode: appointment.appointmentCode,
+              patientFullName: appointment.patientFullName,
+            }}
+            onSuccess={handleQueueModalSuccess}
+          />
+        </>
+      ) : null}
+
+      <MarkAppointmentNoShowModal
+        open={apptNoShowOpen}
+        onClose={() => setApptNoShowOpen(false)}
+        clinicId={clinicId}
+        target={{
+          appointmentId: appointment.id,
+          appointmentCode: appointment.appointmentCode,
+          version: appointment.version,
+          patientFullName: appointment.patientFullName,
+        }}
+        onSuccess={handleQueueModalSuccess}
+      />
 
       {canCancel ? (
         <AppointmentCancelModal

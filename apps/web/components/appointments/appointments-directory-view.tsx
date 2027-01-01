@@ -43,12 +43,14 @@ import {
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import type { ClinicDoctorDirectoryItem } from "@/lib/doctors/data";
 import { formatIndianPhoneForDisplay } from "@/lib/onboarding/validation";
+import type { DirectoryAppointmentQueueStub } from "@/lib/queue/data";
 import {
   type AppointmentBookingSource,
   type AppointmentStatus,
   type ClinicRole,
   getAppointmentBookingSourceLabel,
   getAppointmentStatusLabel,
+  getQueueTokenStatusLabel,
   hasClinicPermission,
 } from "@/lib/rbac/permissions";
 import { createScopedAsyncCoordinator } from "@/lib/schedules/async-guard";
@@ -85,6 +87,8 @@ export function AppointmentsDirectoryView({
   initialRows,
   initialHasMore,
   initialNextCursor,
+  initialQueueStubs = {},
+  queueOperationsEnabled = false,
   initialError = null,
 }: {
   clinicId: string;
@@ -97,6 +101,8 @@ export function AppointmentsDirectoryView({
   initialRows: AppointmentDirectoryRow[];
   initialHasMore: boolean;
   initialNextCursor: AppointmentKeysetCursor | null;
+  initialQueueStubs?: Record<string, DirectoryAppointmentQueueStub>;
+  queueOperationsEnabled?: boolean;
   initialError?: { code: string; message: string } | null;
 }) {
   const canCreate = hasClinicPermission(currentRole, "appointments.create");
@@ -113,6 +119,8 @@ export function AppointmentsDirectoryView({
     initialSummary
   );
   const [rows, setRows] = useState<AppointmentDirectoryRow[]>(initialRows);
+  const [queueStubs, setQueueStubs] =
+    useState<Record<string, DirectoryAppointmentQueueStub>>(initialQueueStubs);
   const [hasMore, setHasMore] = useState<boolean>(initialHasMore);
   const [nextCursor, setNextCursor] = useState<AppointmentKeysetCursor | null>(
     initialNextCursor
@@ -213,6 +221,7 @@ export function AppointmentsDirectoryView({
 
           setErrorBanner(null);
           setRows(listRes.data.rows);
+          setQueueStubs(listRes.data.queueStubs ?? {});
           setHasMore(listRes.data.hasMore);
           setNextCursor(listRes.data.nextCursor);
           setCursorStack(params.nextStack);
@@ -454,40 +463,49 @@ export function AppointmentsDirectoryView({
       {
         title: "Status & Source",
         key: "status",
-        render: (_, record) => (
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-1">
-              <StatusBadge
-                label={getAppointmentStatusLabel(record.status)}
-                tone={getAppointmentStatusTone(record.status)}
-              />
-              {record.rescheduleCount > 0 ? (
-                <Tag color="purple" className="m-0 text-[11px]">
-                  Rescheduled {record.rescheduleCount}x
+        render: (_, record) => {
+          const stub = queueOperationsEnabled ? queueStubs[record.id] : undefined;
+          return (
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-1">
+                <StatusBadge
+                  label={getAppointmentStatusLabel(record.status)}
+                  tone={getAppointmentStatusTone(record.status)}
+                />
+                {stub ? (
+                  <Tag color="cyan" className="m-0 font-mono text-[11px]">
+                    Token #{stub.tokenDisplay} ·{" "}
+                    {getQueueTokenStatusLabel(stub.tokenStatus)}
+                  </Tag>
+                ) : null}
+                {record.rescheduleCount > 0 ? (
+                  <Tag color="purple" className="m-0 text-[11px]">
+                    Rescheduled {record.rescheduleCount}x
+                  </Tag>
+                ) : null}
+              </div>
+              <div>
+                <Tag
+                  color={
+                    record.bookingSource === "online"
+                      ? "green"
+                      : record.bookingSource === "walk_in"
+                        ? "blue"
+                        : "default"
+                  }
+                  className="m-0 text-[11px]"
+                >
+                  {getAppointmentBookingSourceLabel(record.bookingSource)}
                 </Tag>
+              </div>
+              {record.status === "cancelled" && record.cancellationReasonCode ? (
+                <div className="text-[11px] text-rose-700">
+                  {getAppointmentChangeReasonLabel(record.cancellationReasonCode)}
+                </div>
               ) : null}
             </div>
-            <div>
-              <Tag
-                color={
-                  record.bookingSource === "online"
-                    ? "green"
-                    : record.bookingSource === "walk_in"
-                      ? "blue"
-                      : "default"
-                }
-                className="m-0 text-[11px]"
-              >
-                {getAppointmentBookingSourceLabel(record.bookingSource)}
-              </Tag>
-            </div>
-            {record.status === "cancelled" && record.cancellationReasonCode ? (
-              <div className="text-[11px] text-rose-700">
-                {getAppointmentChangeReasonLabel(record.cancellationReasonCode)}
-              </div>
-            ) : null}
-          </div>
-        ),
+          );
+        },
       },
       {
         title: "Action",
@@ -507,7 +525,7 @@ export function AppointmentsDirectoryView({
         ),
       },
     ],
-    [canViewContact, clinicId]
+    [canViewContact, clinicId, queueOperationsEnabled, queueStubs]
   );
 
   return (
@@ -551,7 +569,7 @@ export function AppointmentsDirectoryView({
                 : "Scheduled Today"
             }
             value={summary.todayScheduled}
-            hint={`${summary.todayTotal} total today · ${summary.upcoming7DaysScheduled} next 7 days`}
+            hint={`${summary.todayCheckedIn} checked in · ${summary.todayTotal} total today · ${summary.upcoming7DaysScheduled} next 7 days`}
             icon={<CalendarOutlined />}
             tone="teal"
           />
@@ -580,7 +598,7 @@ export function AppointmentsDirectoryView({
           <StatCard
             label="Cancelled Today"
             value={summary.todayCancelled}
-            hint="Cancelled on clinic date"
+            hint={`${summary.todayNoShow} no-show on clinic date`}
             icon={<WarningOutlined />}
             tone="slate"
           />
@@ -696,9 +714,11 @@ export function AppointmentsDirectoryView({
                 options={[
                   { value: "all", label: "All statuses" },
                   { value: "scheduled", label: "Scheduled" },
+                  { value: "checked_in", label: "Checked In" },
                   { value: "in_progress", label: "In Progress" },
                   { value: "completed", label: "Completed" },
                   { value: "cancelled", label: "Cancelled" },
+                  { value: "no_show", label: "No Show" },
                 ]}
               />
             </div>
@@ -842,6 +862,11 @@ export function AppointmentsDirectoryView({
                             label={getAppointmentStatusLabel(record.status)}
                             tone={getAppointmentStatusTone(record.status)}
                           />
+                          {queueOperationsEnabled && queueStubs[record.id] ? (
+                            <Tag color="cyan" className="m-0 font-mono text-[11px]">
+                              #{queueStubs[record.id]!.tokenDisplay}
+                            </Tag>
+                          ) : null}
                           {record.rescheduleCount > 0 ? (
                             <Tag color="purple" className="m-0 text-[11px]">
                               Rescheduled {record.rescheduleCount}x

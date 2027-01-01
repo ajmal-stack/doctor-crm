@@ -592,6 +592,109 @@ export type Database = {
           },
         ]
       }
+      clinic_queues: {
+        Row: {
+          clinic_doctor_id: string
+          clinic_id: string
+          config_version: number
+          created_at: string
+          created_by: string | null
+          display_name: string
+          doctor_profile_id: string
+          doctor_user_id: string
+          id: string
+          is_accepting_checkins: boolean
+          is_active: boolean
+          ordering_policy: string
+          queue_code: string
+          room_label: string | null
+          snapshot_version: number
+          token_event_seq: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          clinic_doctor_id: string
+          clinic_id: string
+          config_version?: number
+          created_at?: string
+          created_by?: string | null
+          display_name: string
+          doctor_profile_id: string
+          doctor_user_id: string
+          id?: string
+          is_accepting_checkins?: boolean
+          is_active?: boolean
+          ordering_policy?: string
+          queue_code: string
+          room_label?: string | null
+          snapshot_version?: number
+          token_event_seq?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          clinic_doctor_id?: string
+          clinic_id?: string
+          config_version?: number
+          created_at?: string
+          created_by?: string | null
+          display_name?: string
+          doctor_profile_id?: string
+          doctor_user_id?: string
+          id?: string
+          is_accepting_checkins?: boolean
+          is_active?: boolean
+          ordering_policy?: string
+          queue_code?: string
+          room_label?: string | null
+          snapshot_version?: number
+          token_event_seq?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinic_queues_clinic_doctor_fkey"
+            columns: [
+              "clinic_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "doctor_profile_id",
+              "user_id",
+            ]
+          },
+          {
+            foreignKeyName: "clinic_queues_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinic_queues_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinic_queues_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       clinic_settings: {
         Row: {
           allow_patient_self_cancellation: boolean
@@ -1452,6 +1555,398 @@ export type Database = {
         }
         Relationships: []
       }
+      queue_events: {
+        Row: {
+          actor_id: string | null
+          actor_role: string | null
+          authority_epoch: number
+          clinic_id: string
+          created_at: string
+          event_type: Database["public"]["Enums"]["queue_event_type"]
+          id: string
+          mutation_idempotency_key: string
+          new_effective_waiting_at: string
+          new_priority_tier: number
+          new_status: Database["public"]["Enums"]["queue_token_status"]
+          origin_device_id: string | null
+          previous_effective_waiting_at: string | null
+          previous_priority_tier: number | null
+          previous_status:
+            | Database["public"]["Enums"]["queue_token_status"]
+            | null
+          priority_reason:
+            | Database["public"]["Enums"]["queue_priority_reason"]
+            | null
+          queue_date: string
+          queue_id: string
+          queue_seq: number
+          queue_snapshot_version: number
+          queue_token_id: string
+          token_display: string
+          token_number: number
+          token_version: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id?: string | null
+          actor_role?: string | null
+          authority_epoch?: number
+          clinic_id: string
+          created_at?: string
+          event_type: Database["public"]["Enums"]["queue_event_type"]
+          id?: string
+          mutation_idempotency_key: string
+          new_effective_waiting_at: string
+          new_priority_tier: number
+          new_status: Database["public"]["Enums"]["queue_token_status"]
+          origin_device_id?: string | null
+          previous_effective_waiting_at?: string | null
+          previous_priority_tier?: number | null
+          previous_status?:
+            | Database["public"]["Enums"]["queue_token_status"]
+            | null
+          priority_reason?:
+            | Database["public"]["Enums"]["queue_priority_reason"]
+            | null
+          queue_date: string
+          queue_id: string
+          queue_seq: number
+          queue_snapshot_version: number
+          queue_token_id: string
+          token_display: string
+          token_number: number
+          token_version: number
+        }
+        Update: {
+          actor_id?: string | null
+          actor_role?: string | null
+          authority_epoch?: number
+          clinic_id?: string
+          created_at?: string
+          event_type?: Database["public"]["Enums"]["queue_event_type"]
+          id?: string
+          mutation_idempotency_key?: string
+          new_effective_waiting_at?: string
+          new_priority_tier?: number
+          new_status?: Database["public"]["Enums"]["queue_token_status"]
+          origin_device_id?: string | null
+          previous_effective_waiting_at?: string | null
+          previous_priority_tier?: number | null
+          previous_status?:
+            | Database["public"]["Enums"]["queue_token_status"]
+            | null
+          priority_reason?:
+            | Database["public"]["Enums"]["queue_priority_reason"]
+            | null
+          queue_date?: string
+          queue_id?: string
+          queue_seq?: number
+          queue_snapshot_version?: number
+          queue_token_id?: string
+          token_display?: string
+          token_number?: number
+          token_version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "queue_events_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_events_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_events_queue_fkey"
+            columns: ["clinic_id", "queue_id"]
+            isOneToOne: false
+            referencedRelation: "clinic_queues"
+            referencedColumns: ["clinic_id", "id"]
+          },
+          {
+            foreignKeyName: "queue_events_token_fkey"
+            columns: ["clinic_id", "queue_id", "queue_token_id"]
+            isOneToOne: false
+            referencedRelation: "queue_tokens"
+            referencedColumns: ["clinic_id", "queue_id", "id"]
+          },
+        ]
+      }
+      queue_tokens: {
+        Row: {
+          appointment_id: string
+          authority_epoch: number
+          called_at: string | null
+          called_by: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          checked_in_at: string
+          checked_in_by: string
+          client_reference_id: string | null
+          clinic_doctor_id: string
+          clinic_id: string
+          completed_at: string | null
+          consultation_started_at: string | null
+          created_at: string
+          doctor_profile_id: string
+          doctor_user_id: string
+          effective_waiting_at: string
+          id: string
+          no_show_at: string | null
+          no_show_by: string | null
+          origin_device_id: string | null
+          patient_id: string
+          priority_adjusted_at: string | null
+          priority_adjusted_by: string | null
+          priority_reason:
+            | Database["public"]["Enums"]["queue_priority_reason"]
+            | null
+          priority_tier: number
+          queue_date: string
+          queue_id: string
+          requeued_at: string | null
+          requeued_by: string | null
+          skipped_at: string | null
+          skipped_by: string | null
+          status: Database["public"]["Enums"]["queue_token_status"]
+          timezone: string
+          token_display: string
+          token_namespace: string
+          token_number: number
+          token_scope_key: string
+          updated_at: string
+          updated_by: string | null
+          version: number
+          visit_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          appointment_id: string
+          authority_epoch?: number
+          called_at?: string | null
+          called_by?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          checked_in_at?: string
+          checked_in_by: string
+          client_reference_id?: string | null
+          clinic_doctor_id: string
+          clinic_id: string
+          completed_at?: string | null
+          consultation_started_at?: string | null
+          created_at?: string
+          doctor_profile_id: string
+          doctor_user_id: string
+          effective_waiting_at?: string
+          id?: string
+          no_show_at?: string | null
+          no_show_by?: string | null
+          origin_device_id?: string | null
+          patient_id: string
+          priority_adjusted_at?: string | null
+          priority_adjusted_by?: string | null
+          priority_reason?:
+            | Database["public"]["Enums"]["queue_priority_reason"]
+            | null
+          priority_tier?: number
+          queue_date: string
+          queue_id: string
+          requeued_at?: string | null
+          requeued_by?: string | null
+          skipped_at?: string | null
+          skipped_by?: string | null
+          status?: Database["public"]["Enums"]["queue_token_status"]
+          timezone?: string
+          token_display: string
+          token_namespace?: string
+          token_number: number
+          token_scope_key?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+          visit_id?: string | null
+        }
+        Update: {
+          appointment_id?: string
+          authority_epoch?: number
+          called_at?: string | null
+          called_by?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          checked_in_at?: string
+          checked_in_by?: string
+          client_reference_id?: string | null
+          clinic_doctor_id?: string
+          clinic_id?: string
+          completed_at?: string | null
+          consultation_started_at?: string | null
+          created_at?: string
+          doctor_profile_id?: string
+          doctor_user_id?: string
+          effective_waiting_at?: string
+          id?: string
+          no_show_at?: string | null
+          no_show_by?: string | null
+          origin_device_id?: string | null
+          patient_id?: string
+          priority_adjusted_at?: string | null
+          priority_adjusted_by?: string | null
+          priority_reason?:
+            | Database["public"]["Enums"]["queue_priority_reason"]
+            | null
+          priority_tier?: number
+          queue_date?: string
+          queue_id?: string
+          requeued_at?: string | null
+          requeued_by?: string | null
+          skipped_at?: string | null
+          skipped_by?: string | null
+          status?: Database["public"]["Enums"]["queue_token_status"]
+          timezone?: string
+          token_display?: string
+          token_namespace?: string
+          token_number?: number
+          token_scope_key?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+          visit_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "queue_tokens_appointment_fkey"
+            columns: [
+              "clinic_id",
+              "appointment_id",
+              "patient_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "patient_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+          },
+          {
+            foreignKeyName: "queue_tokens_called_by_fkey"
+            columns: ["called_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_cancelled_by_fkey"
+            columns: ["cancelled_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_checked_in_by_fkey"
+            columns: ["checked_in_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_no_show_by_fkey"
+            columns: ["no_show_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_priority_adjusted_by_fkey"
+            columns: ["priority_adjusted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_queue_fkey"
+            columns: [
+              "clinic_id",
+              "queue_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "clinic_queues"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+          },
+          {
+            foreignKeyName: "queue_tokens_requeued_by_fkey"
+            columns: ["requeued_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_skipped_by_fkey"
+            columns: ["skipped_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "queue_tokens_visit_composite_fkey"
+            columns: [
+              "clinic_id",
+              "visit_id",
+              "appointment_id",
+              "patient_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: [
+              "clinic_id",
+              "id",
+              "appointment_id",
+              "patient_id",
+              "clinic_doctor_id",
+              "doctor_profile_id",
+              "doctor_user_id",
+            ]
+          },
+        ]
+      }
       visit_amendments: {
         Row: {
           amended_at: string
@@ -2048,6 +2543,17 @@ export type Database = {
         Args: { p_slug: string }
         Returns: boolean
       }
+      check_in_appointment: {
+        Args: {
+          p_appointment_id: string
+          p_client_reference_id?: string
+          p_clinic_id: string
+          p_expected_appointment_version: number
+          p_idempotency_key: string
+          p_origin_device_id?: string
+        }
+        Returns: Json
+      }
       check_patient_duplicates: {
         Args: {
           p_clinic_id: string
@@ -2067,6 +2573,15 @@ export type Database = {
           phone: string
           status: Database["public"]["Enums"]["patient_status"]
         }[]
+      }
+      close_stale_queue_tokens: {
+        Args: {
+          p_batch_limit?: number
+          p_clinic_id: string
+          p_idempotency_key?: string
+          p_queue_id?: string
+        }
+        Returns: Json
       }
       create_appointment: {
         Args: {
@@ -2214,6 +2729,10 @@ export type Database = {
           timezone: string
         }[]
       }
+      get_appointment_queue_stub: {
+        Args: { p_appointment_id: string; p_clinic_id: string }
+        Returns: Json
+      }
       get_appointment_visit_stub: {
         Args: { p_appointment_id: string; p_clinic_id: string }
         Returns: {
@@ -2356,6 +2875,27 @@ export type Database = {
           today_total: number
           upcoming_7_days_scheduled: number
         }[]
+      }
+      get_clinic_appointment_operational_summary_v2: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          clinic_id: string
+          clinic_timezone: string
+          clinic_today: string
+          scope: string
+          today_cancelled: number
+          today_checked_in: number
+          today_completed: number
+          today_in_progress: number
+          today_no_show: number
+          today_scheduled: number
+          today_total: number
+          upcoming_7_days_scheduled: number
+        }[]
+      }
+      get_clinic_appointment_queue_stubs: {
+        Args: { p_appointment_ids: string[]; p_clinic_id: string }
+        Returns: Json
       }
       get_clinic_appointment_summary: {
         Args: { p_clinic_id: string }
@@ -2569,6 +3109,25 @@ export type Database = {
           version: number
         }[]
       }
+      get_clinic_queue_board: {
+        Args: {
+          p_clinic_id: string
+          p_eligible_limit?: number
+          p_eligible_offset?: number
+          p_queue_date?: string
+          p_queue_id?: string
+          p_token_limit?: number
+          p_token_offset?: number
+        }
+        Returns: Json
+      }
+      get_clinic_queue_operations_status: {
+        Args: { p_clinic_id: string }
+        Returns: {
+          queue_operations_enabled: boolean
+        }[]
+      }
+      get_clinic_queues: { Args: { p_clinic_id: string }; Returns: Json }
       get_clinic_staff_directory: {
         Args: { p_clinic_id: string }
         Returns: {
@@ -3010,6 +3569,16 @@ export type Database = {
           start_local_time: string
         }[]
       }
+      get_queue_operations_launch_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          global_launch_enabled: boolean
+        }[]
+      }
+      get_queue_token_slip: {
+        Args: { p_clinic_id: string; p_queue_token_id: string }
+        Returns: Json
+      }
       get_reschedule_available_slots: {
         Args: {
           p_appointment_id: string
@@ -3054,6 +3623,24 @@ export type Database = {
           invitation_state: string
           role: Database["public"]["Enums"]["clinic_role"]
         }[]
+      }
+      mark_appointment_no_show: {
+        Args: {
+          p_appointment_id: string
+          p_clinic_id: string
+          p_expected_version: number
+          p_idempotency_key: string
+        }
+        Returns: Json
+      }
+      mark_token_no_show: {
+        Args: {
+          p_clinic_id: string
+          p_expected_token_version: number
+          p_idempotency_key: string
+          p_queue_token_id: string
+        }
+        Returns: Json
       }
       regenerate_clinic_invitation: {
         Args: {
@@ -3146,6 +3733,15 @@ export type Database = {
         }
         Returns: Json
       }
+      undo_check_in: {
+        Args: {
+          p_clinic_id: string
+          p_expected_token_version: number
+          p_idempotency_key: string
+          p_queue_token_id: string
+        }
+        Returns: Json
+      }
       update_clinic_appointment_policies: {
         Args: {
           p_allow_patient_self_cancellation: boolean
@@ -3200,6 +3796,18 @@ export type Database = {
           p_online_booking_enabled: boolean
           p_public_booking_contact_phone?: string
           p_public_booking_display_address?: string
+        }
+        Returns: Json
+      }
+      update_clinic_queue_settings: {
+        Args: {
+          p_clinic_id: string
+          p_display_name: string
+          p_expected_config_version: number
+          p_is_accepting_checkins: boolean
+          p_is_active: boolean
+          p_queue_id: string
+          p_room_label: string
         }
         Returns: Json
       }
@@ -3287,6 +3895,9 @@ export type Database = {
         | "cancelled"
         | "consultation_started"
         | "consultation_completed"
+        | "checked_in"
+        | "check_in_cancelled"
+        | "marked_no_show"
       appointment_status:
         | "scheduled"
         | "checked_in"
@@ -3337,6 +3948,30 @@ export type Database = {
       patient_gender: "male" | "female" | "other" | "prefer_not_to_say"
       patient_status: "active" | "archived"
       prescription_status: "draft" | "issued" | "superseded"
+      queue_event_type:
+        | "checked_in"
+        | "called"
+        | "skipped"
+        | "requeued"
+        | "priority_adjusted"
+        | "consultation_started"
+        | "completed"
+        | "cancelled"
+        | "marked_no_show"
+      queue_priority_reason:
+        | "urgent_clinical"
+        | "senior_or_mobility"
+        | "pediatric_infant"
+        | "returning_after_skip"
+        | "operational_adjustment"
+      queue_token_status:
+        | "waiting"
+        | "called"
+        | "skipped"
+        | "in_consultation"
+        | "completed"
+        | "cancelled"
+        | "no_show"
       schedule_exception_reason:
         | "doctor_leave"
         | "clinic_holiday"
@@ -3491,6 +4126,9 @@ export const Constants = {
         "cancelled",
         "consultation_started",
         "consultation_completed",
+        "checked_in",
+        "check_in_cancelled",
+        "marked_no_show",
       ],
       appointment_status: [
         "scheduled",
@@ -3547,6 +4185,33 @@ export const Constants = {
       patient_gender: ["male", "female", "other", "prefer_not_to_say"],
       patient_status: ["active", "archived"],
       prescription_status: ["draft", "issued", "superseded"],
+      queue_event_type: [
+        "checked_in",
+        "called",
+        "skipped",
+        "requeued",
+        "priority_adjusted",
+        "consultation_started",
+        "completed",
+        "cancelled",
+        "marked_no_show",
+      ],
+      queue_priority_reason: [
+        "urgent_clinical",
+        "senior_or_mobility",
+        "pediatric_infant",
+        "returning_after_skip",
+        "operational_adjustment",
+      ],
+      queue_token_status: [
+        "waiting",
+        "called",
+        "skipped",
+        "in_consultation",
+        "completed",
+        "cancelled",
+        "no_show",
+      ],
       schedule_exception_reason: [
         "doctor_leave",
         "clinic_holiday",

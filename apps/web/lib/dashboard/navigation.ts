@@ -88,20 +88,12 @@ const RAW_NAV_GROUPS: readonly DashboardNavGroup[] = [
         icon: "appointments",
         requiredAnyPermission: ["appointments.view", "appointments.view_own"],
       },
-    ],
-  },
-  {
-    id: "clinical-future",
-    label: "Clinical Modules — Future",
-    items: [
       {
         key: "queue",
         label: "Live Queue",
+        href: "/dashboard/queue",
         icon: "queue",
-        disabled: true,
-        comingSoon: true,
-        requiredPermission: "queues.manage",
-        description: "Token flow, check-ins, and consultation room status.",
+        requiredAnyPermission: ["queues.view", "queues.view_own"],
       },
     ],
   },
@@ -213,6 +205,12 @@ export function getFutureClinicalModulesForRole(
 
 export function getActiveNavKey(pathname: string): string {
   if (
+    pathname === "/dashboard/queue" ||
+    pathname.startsWith("/dashboard/queue/")
+  ) {
+    return "queue";
+  }
+  if (
     pathname === "/dashboard/appointments" ||
     pathname.startsWith("/dashboard/appointments/") ||
     pathname === "/dashboard/visits" ||
@@ -298,6 +296,22 @@ export function getDashboardBreadcrumbs(
         return [workspaceRoot, appointmentsRoot, { label: "Appointment Details" }];
       }
       return [workspaceRoot, { label: "Appointments" }];
+    }
+    case "queue": {
+      const queueRoot: BreadcrumbSegment = {
+        label: "Live Queue",
+        href:
+          pathname === "/dashboard/queue"
+            ? undefined
+            : buildDashboardHref("/dashboard/queue", clinicId),
+      };
+      if (/^\/dashboard\/queue\/tokens\/[^/]+\/slip$/.test(pathname)) {
+        return [workspaceRoot, queueRoot, { label: "Printable Token Slip" }];
+      }
+      if (pathname !== "/dashboard/queue") {
+        return [workspaceRoot, queueRoot, { label: "Queue Details" }];
+      }
+      return [workspaceRoot, { label: "Live Queue" }];
     }
     case "patients": {
       const patientsRoot: BreadcrumbSegment = {

@@ -81,6 +81,7 @@ import {
   validateAppointmentDirectoryFilterInput,
   validateCancelAppointmentInput,
   validateCreateAppointmentInput,
+  validateMarkAppointmentNoShowInput,
   validateRescheduleAppointmentInput,
   validateUpdateClinicAppointmentPoliciesInput,
 } from "@/lib/appointments/validation";
@@ -95,6 +96,8 @@ import {
   validatePublicSlotsWindow,
 } from "@/lib/online-booking/validation";
 import {
+  getAppointmentStatusLabel,
+  getQueueTokenStatusLabel,
   hasAnyClinicPermission,
   hasClinicPermission,
   hasPlatformPermission,
@@ -103,6 +106,18 @@ import {
   isPractitionerEligibleRole,
   PLATFORM_PERMISSIONS,
 } from "@/lib/rbac/permissions";
+import {
+  evaluateQueueFeatureVisibility,
+  getQueueTokenStatusTone,
+  resolveQueueMutationIdempotencyKey,
+  STALE_TOKEN_BATCH_DEFAULT_LIMIT,
+  TOKEN_SLIP_PRINT_LAYOUTS,
+  validateCheckInAppointmentInput,
+  validateCloseStaleTokensInput,
+  validateQueueBoardPaginationInput,
+  validateTokenActionInput,
+  validateUpdateClinicQueueSettingsInput,
+} from "@/lib/queue/validation";
 import {
   CLINICAL_BLOOD_GROUPS,
   CLINICAL_MEDICATION_ROUTES,
@@ -421,8 +436,20 @@ describe("Role-based dashboard navigation", () => {
     const ownerKeys = getAuthorizedNavGroups("owner").flatMap((g) => g.items.map((i) => i.key));
     assert.ok(ownerKeys.includes("doctors"));
     assert.ok(ownerKeys.includes("appointments"));
+    assert.ok(ownerKeys.includes("queue"));
     const doctorKeys = getAuthorizedNavGroups("doctor").flatMap((g) => g.items.map((i) => i.key));
     assert.ok(doctorKeys.includes("appointments"));
+    assert.ok(doctorKeys.includes("queue"));
+    assert.equal(getActiveNavKey("/dashboard/queue"), "queue");
+    assert.equal(
+      getActiveNavKey("/dashboard/queue/tokens/148ab189-cb18-477f-be56-5ca31ebc3770/slip"),
+      "queue"
+    );
+    assert.equal(getDashboardBreadcrumbs("/dashboard/queue", "c1").at(-1)?.label, "Live Queue");
+    assert.equal(
+      getDashboardBreadcrumbs("/dashboard/queue/tokens/tok-1/slip", "c1").at(-1)?.label,
+      "Printable Token Slip"
+    );
     assert.equal(getActiveNavKey("/dashboard/appointments"), "appointments");
     assert.equal(
       getActiveNavKey("/dashboard/appointments/new"),
@@ -2352,5 +2379,262 @@ describe("Phase 3.8 cross-module integration guards", () => {
     assert.equal(isPractitionerEligibleRole("doctor"), true);
     assert.equal(isPractitionerEligibleRole("manager"), false);
     assert.equal(isPractitionerEligibleRole("receptionist"), false);
+  });
+});
+
+describe("Phase 4.1 queue permissions, validation, and lifecycle eligibility", () => {
+  it("enforces fine-grained queue permissions across clinic roles", () => {
+    assert.equal(hasClinicPermission("owner", "queues.view"), true);
+    assert.equal(hasClinicPermission("owner", "queues.checkin"), true);
+    assert.equal(hasClinicPermission("owner", "queues.settings.manage"), true);
+    assert.equal(hasClinicPermission("owner", "queues.stale.close"), true);
+    assert.equal(hasClinicPermission("manager", "queues.settings.manage"), true);
+    assert.equal(hasClinicPermission("manager", "queues.stale.close"), true);
+
+    assert.equal(hasClinicPermission("receptionist", "queues.view"), true);
+    assert.equal(hasClinicPermission("receptionist", "queues.checkin"), true);
+    assert.equal(hasClinicPermission("receptionist", "queues.undo_checkin"), true);
+    assert.equal(hasClinicPermission("receptionist", "queues.no_show"), true);
+    assert.equal(hasClinicPermission("receptionist", "queues.slip.print"), true);
+    assert.equal(hasClinicPermission("receptionist", "queues.settings.manage"), false);
+    assert.equal(hasClinicPermission("receptionist", "queues.stale.close"), false);
+
+    assert.equal(hasClinicPermission("doctor", "queues.view_own"), true);
+    assert.equal(hasClinicPermission("doctor", "queues.view"), false);
+    assert.equal(hasClinicPermission("doctor", "queues.checkin"), false);
+    assert.equal(hasClinicPermission("doctor", "queues.undo_checkin"), false);
+    assert.equal(hasClinicPermission("doctor", "queues.no_show"), false);
+    assert.equal(hasClinicPermission("doctor", "queues.slip.print"), false);
+    assert.equal(hasClinicPermission("doctor", "queues.settings.manage"), false);
+
+    assert.deepEqual(
+      evaluateQueueFeatureVisibility({
+        hasQueuePermission: false,
+        queueOperationsEnabled: true,
+      }),
+      { accessMode: "denied" }
+    );
+    assert.deepEqual(
+      evaluateQueueFeatureVisibility({
+        hasQueuePermission: true,
+        queueOperationsEnabled: false,
+      }),
+      { accessMode: "feature_disabled" }
+    );
+    assert.deepEqual(
+      evaluateQueueFeatureVisibility({
+        hasQueuePermission: true,
+        queueOperationsEnabled: true,
+      }),
+      { accessMode: "authorized" }
+    );
+  });
+
+  it("validates check-in, token actions, no-show, stale closure, and queue settings", () => {
+    const clinicId = "148ab189-cb18-477f-be56-5ca31ebc3770";
+    const apptId = "248ab189-cb18-477f-be56-5ca31ebc3771";
+    const tokenId = "348ab189-cb18-477f-be56-5ca31ebc3772";
+    const queueId = "448ab189-cb18-477f-be56-5ca31ebc3773";
+    const idemKey = "548ab189-cb18-477f-be56-5ca31ebc3774";
+
+    assert.equal(
+      validateCheckInAppointmentInput({
+        clinicId,
+        appointmentId: apptId,
+        expectedAppointmentVersion: 1,
+        idempotencyKey: idemKey,
+      }).ok,
+      true
+    );
+    assert.equal(
+      validateCheckInAppointmentInput({
+        clinicId,
+        appointmentId: apptId,
+        expectedAppointmentVersion: 0,
+        idempotencyKey: idemKey,
+      }).ok,
+      false
+    );
+
+    assert.equal(
+      validateTokenActionInput({
+        clinicId,
+        queueTokenId: tokenId,
+        expectedTokenVersion: 1,
+        idempotencyKey: idemKey,
+      }).ok,
+      true
+    );
+    assert.equal(
+      validateMarkAppointmentNoShowInput({
+        clinicId,
+        appointmentId: apptId,
+        expectedVersion: 1,
+        idempotencyKey: idemKey,
+      }).ok,
+      true
+    );
+    assert.equal(
+      validateCloseStaleTokensInput({
+        clinicId,
+        queueId,
+        idempotencyKey: idemKey,
+      }).ok,
+      true
+    );
+
+    const badSettings = validateUpdateClinicQueueSettingsInput({
+      clinicId,
+      queueId,
+      displayName: "A",
+      roomLabel: "R".repeat(45),
+      isAcceptingCheckins: true,
+      isActive: true,
+      expectedConfigVersion: 1,
+    });
+    assert.equal(badSettings.ok, false);
+
+    const okSettings = validateUpdateClinicQueueSettingsInput({
+      clinicId,
+      queueId,
+      displayName: "  Dr. Meera OPD Queue  ",
+      roomLabel: "  Room 2 ",
+      isAcceptingCheckins: true,
+      isActive: true,
+      expectedConfigVersion: 2,
+    });
+    assert.equal(okSettings.ok, true);
+    if (okSettings.ok) {
+      assert.equal(okSettings.data.displayName, "Dr. Meera OPD Queue");
+      assert.equal(okSettings.data.roomLabel, "Room 2");
+    }
+
+    let seq = 1;
+    const nextUuid = () => `00000000-0000-4000-8000-${String(seq++).padStart(12, "0")}`;
+    const first = resolveQueueMutationIdempotencyKey({
+      previousKey: null,
+      previousSignature: null,
+      nextSignatureObj: { op: "check_in", appointmentId: apptId, v: 1 },
+      generateKey: nextUuid,
+    });
+    const retry = resolveQueueMutationIdempotencyKey({
+      previousKey: first.key,
+      previousSignature: first.signature,
+      nextSignatureObj: { op: "check_in", appointmentId: apptId, v: 1 },
+      generateKey: nextUuid,
+    });
+    const bumped = resolveQueueMutationIdempotencyKey({
+      previousKey: retry.key,
+      previousSignature: retry.signature,
+      nextSignatureObj: { op: "check_in", appointmentId: apptId, v: 2 },
+      generateKey: nextUuid,
+    });
+    assert.equal(retry.rotated, false);
+    assert.equal(retry.key, first.key);
+    assert.equal(bumped.rotated, true);
+    assert.notEqual(bumped.key, first.key);
+  });
+
+  it("disables patient online cancellation and rescheduling once checked_in", () => {
+    const base = {
+      startAtIso: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      nowMs: Date.now(),
+      rescheduleCount: 0,
+      patientRescheduleCount: 0,
+      patientStatus: "active",
+      doctorStatus: "active",
+      doctorMemberStatus: "active",
+      doctorOnlineBookingEnabled: true,
+      clinicOnlineBookingEnabled: true,
+      allowPatientSelfCancellation: true,
+      allowPatientSelfRescheduling: true,
+      patientCancellationCutoffMinutes: 120,
+      patientRescheduleCutoffMinutes: 120,
+      maxPatientReschedulesPerAppointment: 2,
+    };
+
+    const checkedInEligibility = evaluatePatientSelfServiceEligibility({
+      ...base,
+      status: "checked_in",
+    });
+    assert.equal(checkedInEligibility.canCancel, false);
+    assert.equal(checkedInEligibility.canReschedule, false);
+    assert.ok(checkedInEligibility.cancelBlockReason?.includes("checked in"));
+
+    const noShowEligibility = evaluatePatientSelfServiceEligibility({
+      ...base,
+      status: "no_show",
+    });
+    assert.equal(noShowEligibility.canCancel, false);
+    assert.equal(noShowEligibility.canReschedule, false);
+
+    assert.equal(getAppointmentStatusLabel("checked_in"), "Checked In");
+    assert.equal(getAppointmentStatusLabel("no_show"), "No Show");
+    assert.equal(getQueueTokenStatusLabel("in_consultation"), "In Consultation");
+    assert.equal(getQueueTokenStatusTone("waiting"), "info");
+    assert.equal(getQueueTokenStatusTone("completed"), "success");
+    assert.equal(getQueueTokenStatusTone("no_show"), "error");
+  });
+
+  it("enforces offline-reserved origin_device_id rejection, bounded queue pagination, and slip layout limits", () => {
+    const clinicId = "11111111-1111-4111-8111-111111111111";
+    const apptId = "22222222-2222-4222-8222-222222222222";
+    const idemKey = "33333333-3333-4333-8333-333333333333";
+    const devId = "44444444-4444-4444-8444-444444444444";
+
+    const rejectedDevice = validateCheckInAppointmentInput({
+      clinicId,
+      appointmentId: apptId,
+      expectedAppointmentVersion: 1,
+      idempotencyKey: idemKey,
+      originDeviceId: devId,
+    });
+    assert.equal(rejectedDevice.ok, false);
+
+    const acceptedCorrelation = validateCheckInAppointmentInput({
+      clinicId,
+      appointmentId: apptId,
+      expectedAppointmentVersion: 1,
+      idempotencyKey: idemKey,
+      originDeviceId: null,
+      clientReferenceId: devId,
+    });
+    assert.equal(acceptedCorrelation.ok, true);
+    if (acceptedCorrelation.ok) {
+      assert.equal(acceptedCorrelation.data.originDeviceId, null);
+      assert.equal(acceptedCorrelation.data.clientReferenceId, devId);
+    }
+
+    assert.equal(validateQueueBoardPaginationInput({ tokenLimit: 0 }).ok, false);
+    assert.equal(validateQueueBoardPaginationInput({ tokenLimit: 201 }).ok, false);
+    assert.equal(validateQueueBoardPaginationInput({ tokenOffset: -1 }).ok, false);
+    assert.equal(validateQueueBoardPaginationInput({ eligibleLimit: 250 }).ok, false);
+    const validPage = validateQueueBoardPaginationInput({
+      tokenLimit: 50,
+      tokenOffset: 100,
+      eligibleLimit: 25,
+      eligibleOffset: 0,
+    });
+    assert.equal(validPage.ok, true);
+
+    assert.equal(
+      validateCloseStaleTokensInput({ clinicId, batchLimit: 0 }).ok,
+      false
+    );
+    assert.equal(
+      validateCloseStaleTokensInput({ clinicId, batchLimit: 101 }).ok,
+      false
+    );
+    const defaultBatch = validateCloseStaleTokensInput({ clinicId });
+    assert.equal(defaultBatch.ok, true);
+    if (defaultBatch.ok) {
+      assert.equal(defaultBatch.data.batchLimit, STALE_TOKEN_BATCH_DEFAULT_LIMIT);
+    }
+
+    assert.deepEqual([...TOKEN_SLIP_PRINT_LAYOUTS], [
+      "thermal-80",
+      "thermal-58",
+      "a4",
+    ]);
   });
 });

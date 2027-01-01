@@ -12,7 +12,15 @@ import { authorizeClinicAnyPermission } from "@/lib/auth/guards";
 import { loadUserProfileRecord } from "@/lib/dashboard/data";
 import { loadClinicDoctors } from "@/lib/doctors/data";
 import { isValidUuid } from "@/lib/rbac/invitations";
-import { hasClinicPermission } from "@/lib/rbac/permissions";
+import {
+  hasAnyClinicPermission,
+  hasClinicPermission,
+} from "@/lib/rbac/permissions";
+import {
+  type DirectoryAppointmentQueueStub,
+  loadClinicAppointmentQueueStubs,
+  loadClinicQueueOperationsEnabled,
+} from "@/lib/queue/data";
 import { getClinicCalendarToday } from "@/lib/schedules/validation";
 
 export const dynamic = "force-dynamic";
@@ -78,17 +86,42 @@ export default async function AppointmentsPage({
   }
 
   const canViewAll = hasClinicPermission(role, "appointments.view");
+  const canViewQueue = hasAnyClinicPermission(role, [
+    "queues.view",
+    "queues.view_own",
+  ]);
   const clinicTimezone = clinic.clinic_settings?.timezone ?? "Asia/Kolkata";
   const clinicTodayFallback = getClinicCalendarToday(clinicTimezone);
 
-  const [summaryResult, listResult, doctors] = await Promise.all([
-    loadClinicAppointmentSummary(supabase, clinic.id),
-    loadClinicAppointmentsPage(supabase, {
-      clinicId: clinic.id,
-      pageSize: APPOINTMENT_PAGE_SIZE_DEFAULT,
-    }),
-    canViewAll ? loadClinicDoctors(supabase, clinic.id) : Promise.resolve([]),
-  ]);
+  const [summaryResult, listResult, doctors, queueOperationsEnabled] =
+    await Promise.all([
+      loadClinicAppointmentSummary(supabase, clinic.id),
+      loadClinicAppointmentsPage(supabase, {
+        clinicId: clinic.id,
+        pageSize: APPOINTMENT_PAGE_SIZE_DEFAULT,
+      }),
+      canViewAll ? loadClinicDoctors(supabase, clinic.id) : Promise.resolve([]),
+      canViewQueue
+        ? loadClinicQueueOperationsEnabled(supabase, clinic.id)
+        : Promise.resolve(false),
+    ]);
+
+  let initialQueueStubs: Record<string, DirectoryAppointmentQueueStub> = {};
+  if (
+    canViewQueue &&
+    queueOperationsEnabled &&
+    listResult.ok &&
+    listResult.data.rows.length > 0
+  ) {
+    const stubRes = await loadClinicAppointmentQueueStubs(
+      supabase,
+      clinic.id,
+      listResult.data.rows.map((r) => r.id)
+    );
+    if (stubRes.ok) {
+      initialQueueStubs = stubRes.data;
+    }
+  }
 
   if (
     (!listResult.ok && listResult.code === "FORBIDDEN") ||
@@ -153,6 +186,8 @@ export default async function AppointmentsPage({
         initialRows={listResult.ok ? listResult.data.rows : []}
         initialHasMore={listResult.ok ? listResult.data.hasMore : false}
         initialNextCursor={listResult.ok ? listResult.data.nextCursor : null}
+        initialQueueStubs={initialQueueStubs}
+        queueOperationsEnabled={queueOperationsEnabled}
         initialError={
           !listResult.ok
             ? { code: listResult.code, message: listResult.message }

@@ -135,6 +135,16 @@ export function OnlineConfirmationActions({
         />
       ) : null}
 
+      {appointment.status === "checked_in" ? (
+        <Alert
+          type="info"
+          showIcon
+          className="rounded-lg"
+          title="Checked In at Clinic Desk"
+          description="Your arrival is checked in for today's consultation queue. Please wait for the clinic to call your token; online cancellation and rescheduling are disabled."
+        />
+      ) : null}
+
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

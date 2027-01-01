@@ -341,7 +341,7 @@ export function MyOnlineAppointmentsView({
                 handleTabChange(val === "past" ? "past" : "upcoming")
               }
               options={[
-                { label: "Upcoming Scheduled", value: "upcoming" },
+                { label: "Active & Upcoming", value: "upcoming" },
                 { label: "Past & Cancelled", value: "past" },
               ]}
             />
@@ -379,7 +379,7 @@ export function MyOnlineAppointmentsView({
             <Empty
               description={
                 filterMode === "upcoming"
-                  ? "You have no upcoming scheduled online appointments."
+                  ? "You have no active or upcoming online appointments."
                   : "No past or cancelled online appointments found."
               }
             />
@@ -513,6 +513,14 @@ export function MyOnlineAppointmentsView({
                         appt.cancellationReasonCode
                       )})`}
                     />
+                  ) : appt.status === "checked_in" ? (
+                    <Alert
+                      type="info"
+                      showIcon
+                      className="mt-3 rounded-lg"
+                      title="Checked In at Clinic Desk"
+                      description="Your arrival has been recorded for today's consultation queue. Self-service cancellation and rescheduling are disabled once checked in."
+                    />
                   ) : (
                     <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
                       <span>
@@ -561,7 +569,8 @@ export function MyOnlineAppointmentsView({
                       </Button>
                     </div>
 
-                    {appt.status === "scheduled" ? (
+                    {appt.status === "scheduled" ||
+                    appt.status === "checked_in" ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           size="small"

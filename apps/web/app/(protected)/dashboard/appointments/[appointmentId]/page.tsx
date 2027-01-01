@@ -13,11 +13,18 @@ import {
   loadAppointmentVisitStub,
   loadClinicClinicalConsultationEnabled,
 } from "@/lib/visits/data";
+import {
+  loadAppointmentQueueStub,
+  loadClinicQueueOperationsEnabled,
+} from "@/lib/queue/data";
 import { authorizeClinicAnyPermission } from "@/lib/auth/guards";
 import { loadUserProfileRecord } from "@/lib/dashboard/data";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import { isValidUuid } from "@/lib/rbac/invitations";
-import { hasClinicPermission } from "@/lib/rbac/permissions";
+import {
+  hasAnyClinicPermission,
+  hasClinicPermission,
+} from "@/lib/rbac/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -100,18 +107,34 @@ export default async function AppointmentDetailPage({
     );
   }
 
-  const [detailResult, historyResult, clinicalEnabled] = await Promise.all([
-    loadClinicAppointmentDetails(supabase, clinic.id, appointmentId),
-    hasClinicPermission(role, "appointments.history.view")
-      ? loadAppointmentHistory(supabase, clinic.id, appointmentId)
-      : Promise.resolve({ ok: true as const, data: [] }),
-    loadClinicClinicalConsultationEnabled(supabase, clinic.id),
+  const canCheckQueue = hasAnyClinicPermission(role, [
+    "queues.view",
+    "queues.view_own",
   ]);
 
-  const visitStub =
+  const [detailResult, historyResult, clinicalEnabled, queueEnabled] =
+    await Promise.all([
+      loadClinicAppointmentDetails(supabase, clinic.id, appointmentId),
+      hasClinicPermission(role, "appointments.history.view")
+        ? loadAppointmentHistory(supabase, clinic.id, appointmentId)
+        : Promise.resolve({ ok: true as const, data: [] }),
+      loadClinicClinicalConsultationEnabled(supabase, clinic.id),
+      canCheckQueue
+        ? loadClinicQueueOperationsEnabled(supabase, clinic.id)
+        : Promise.resolve(false),
+    ]);
+
+  const [visitStub, queueStubRes] = await Promise.all([
     detailResult.ok && detailResult.data && clinicalEnabled
-      ? await loadAppointmentVisitStub(supabase, clinic.id, appointmentId)
-      : null;
+      ? loadAppointmentVisitStub(supabase, clinic.id, appointmentId)
+      : Promise.resolve(null),
+    detailResult.ok && detailResult.data && canCheckQueue && queueEnabled
+      ? loadAppointmentQueueStub(supabase, clinic.id, appointmentId)
+      : Promise.resolve(null),
+  ]);
+
+  const queueStub =
+    queueStubRes && queueStubRes.ok ? queueStubRes.data : null;
 
   if (!detailResult.ok) {
     if (detailResult.code === "FORBIDDEN") {
@@ -207,6 +230,8 @@ export default async function AppointmentDetailPage({
         historyError={historyResult.ok ? null : historyResult.message}
         visitStub={visitStub}
         clinicalConsultationsEnabled={clinicalEnabled}
+        queueStub={queueStub}
+        queueOperationsEnabled={queueEnabled}
       />
     </DashboardShell>
   );

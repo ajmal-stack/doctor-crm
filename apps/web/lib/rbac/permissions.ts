@@ -9,6 +9,9 @@ export type PatientGender = Enums<"patient_gender">;
 export type PatientContactRelation = Enums<"patient_contact_relation">;
 export type AppointmentStatus = Enums<"appointment_status">;
 export type AppointmentBookingSource = Enums<"appointment_booking_source">;
+export type QueueTokenStatus = Enums<"queue_token_status">;
+export type QueueEventType = Enums<"queue_event_type">;
+export type QueuePriorityReason = Enums<"queue_priority_reason">;
 export type OnlineVerificationMode = Enums<"online_verification_mode">;
 export type PatientAccountLinkStatus = Enums<"patient_account_link_status">;
 export type PatientAccountLinkRelation = Enums<"patient_account_link_relation">;
@@ -82,7 +85,14 @@ export const CLINIC_PERMISSIONS = [
   "schedules.slots.view",
   "schedules.manage",
   "schedules.exceptions.manage",
-  "queues.manage",
+  "queues.view",
+  "queues.view_own",
+  "queues.checkin",
+  "queues.undo_checkin",
+  "queues.no_show",
+  "queues.settings.manage",
+  "queues.stale.close",
+  "queues.slip.print",
 ] as const;
 
 export type ClinicPermission = (typeof CLINIC_PERMISSIONS)[number];
@@ -142,7 +152,13 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "schedules.slots.view",
     "schedules.manage",
     "schedules.exceptions.manage",
-    "queues.manage",
+    "queues.view",
+    "queues.checkin",
+    "queues.undo_checkin",
+    "queues.no_show",
+    "queues.settings.manage",
+    "queues.stale.close",
+    "queues.slip.print",
   ]),
   manager: new Set<ClinicPermission>([
     "clinic.view",
@@ -167,7 +183,13 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "schedules.slots.view",
     "schedules.manage",
     "schedules.exceptions.manage",
-    "queues.manage",
+    "queues.view",
+    "queues.checkin",
+    "queues.undo_checkin",
+    "queues.no_show",
+    "queues.settings.manage",
+    "queues.stale.close",
+    "queues.slip.print",
   ]),
   doctor: new Set<ClinicPermission>([
     "clinic.view",
@@ -188,7 +210,7 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "visits.amend",
     "schedules.view",
     "schedules.slots.view",
-    "queues.manage",
+    "queues.view_own",
   ]),
   receptionist: new Set<ClinicPermission>([
     "clinic.view",
@@ -206,7 +228,11 @@ const ROLE_PERMISSION_MATRIX: Readonly<
     "patients.edit",
     "schedules.view",
     "schedules.slots.view",
-    "queues.manage",
+    "queues.view",
+    "queues.checkin",
+    "queues.undo_checkin",
+    "queues.no_show",
+    "queues.slip.print",
   ]),
 };
 
@@ -486,4 +512,23 @@ export function getBloodGroupLabel(
     return "Not recorded";
   }
   return bloodGroup === "unknown" ? "Unknown" : bloodGroup;
+}
+
+export function getQueueTokenStatusLabel(status: QueueTokenStatus): string {
+  switch (status) {
+    case "waiting":
+      return "Waiting";
+    case "called":
+      return "Called";
+    case "skipped":
+      return "Skipped";
+    case "in_consultation":
+      return "In Consultation";
+    case "completed":
+      return "Completed";
+    case "cancelled":
+      return "Cancelled";
+    case "no_show":
+      return "No Show";
+  }
 }

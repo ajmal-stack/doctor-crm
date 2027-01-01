@@ -23,6 +23,10 @@ import {
   loadDoctorAvailableSlots,
 } from "@/lib/schedules/data";
 import {
+  loadClinicAppointmentQueueStubs,
+  loadClinicQueueOperationsEnabled,
+} from "@/lib/queue/data";
+import {
   isRateLimitedError,
   type ParsedRpcError,
   parseRpcEnvelope,
@@ -45,6 +49,7 @@ import {
   type StaffBookingSource,
   validateCancelAppointmentInput,
   validateCreateAppointmentInput,
+  validateMarkAppointmentNoShowInput,
   validateRescheduleAppointmentInput,
   validateUpdateClinicAppointmentPoliciesInput,
 } from "./validation";
@@ -268,7 +273,9 @@ function revalidateAppointmentPaths(
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/appointments");
   revalidatePath("/dashboard/appointments/new");
+  revalidatePath("/dashboard/queue");
   revalidatePath("/dashboard/schedules");
+  revalidatePath("/my-appointments");
   if (appointmentId && isValidUuid(appointmentId)) {
     revalidatePath(`/dashboard/appointments/${appointmentId}`);
   }
@@ -459,7 +466,34 @@ export async function fetchClinicAppointmentsAction(input: {
     };
   }
 
-  return { ok: true, data: res.data };
+  let queueStubs = res.data.queueStubs;
+  if (
+    res.data.rows.length > 0 &&
+    hasAnyClinicPermission(context.role, ["queues.view", "queues.view_own"])
+  ) {
+    const queueEnabled = await loadClinicQueueOperationsEnabled(
+      context.supabase,
+      input.clinicId
+    );
+    if (queueEnabled) {
+      const stubRes = await loadClinicAppointmentQueueStubs(
+        context.supabase,
+        input.clinicId,
+        res.data.rows.map((r) => r.id)
+      );
+      if (stubRes.ok) {
+        queueStubs = stubRes.data;
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    data: {
+      ...res.data,
+      queueStubs,
+    },
+  };
 }
 
 export async function fetchAppointmentSummaryAction(
@@ -1257,6 +1291,108 @@ export async function updateClinicAppointmentPoliciesAction(input: {
       ),
       policyVersion: Number(raw.policy_version ?? 1),
       updatedAt: String(raw.updated_at ?? new Date().toISOString()),
+    },
+  };
+}
+
+export interface AppointmentNoShowPayload {
+  id: string;
+  clinicId: string;
+  appointmentCode: string;
+  appointmentEventId: string | null;
+  status: AppointmentStatus;
+  version: number;
+  idempotentReplay: boolean;
+  supersededByLaterChanges: boolean;
+}
+
+export async function markAppointmentNoShowAction(input: {
+  clinicId: string;
+  appointmentId: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+}): Promise<AppointmentActionResult<AppointmentNoShowPayload>> {
+  const { user } = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      code: "UNAUTHENTICATED",
+      message: "Your session has expired. Please sign in again.",
+    };
+  }
+
+  const validated = validateMarkAppointmentNoShowInput(input);
+  if (!validated.ok) {
+    return {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: validated.message,
+      fieldErrors: validated.fieldErrors,
+    };
+  }
+
+  const context = await getClinicAccessContext(validated.data.clinicId);
+  if (!context || context.accessState.status !== "active" || !context.role) {
+    return {
+      ok: false,
+      code:
+        context?.accessState.status === "restricted"
+          ? "RESTRICTED_MEMBERSHIP"
+          : "FORBIDDEN",
+      message: "Your access to this clinic is currently restricted.",
+    };
+  }
+
+  if (
+    !hasAnyClinicPermission(context.role, [
+      "queues.no_show",
+      "appointments.cancel",
+    ])
+  ) {
+    return {
+      ok: false,
+      code: "FORBIDDEN",
+      message:
+        "Only active clinic owners, managers, and receptionists can mark appointments as no-show.",
+    };
+  }
+
+  const { data, error } = await context.supabase.rpc(
+    "mark_appointment_no_show",
+    {
+      p_clinic_id: validated.data.clinicId,
+      p_appointment_id: validated.data.appointmentId,
+      p_expected_version: validated.data.expectedVersion,
+      p_idempotency_key: validated.data.idempotencyKey,
+    }
+  );
+
+  const parsed = parseRpcEnvelope<Record<string, unknown>>(data, error);
+  if (!parsed.ok) {
+    return mapAppointmentRpcFailure(
+      parsed,
+      "Unable to mark appointment as no-show."
+    );
+  }
+
+  const raw = parsed.data;
+  revalidateAppointmentPaths(validated.data.appointmentId);
+
+  return {
+    ok: true,
+    message: parsed.message ?? "Appointment marked as no-show.",
+    data: {
+      id: String(raw.id ?? validated.data.appointmentId),
+      clinicId: String(raw.clinic_id ?? validated.data.clinicId),
+      appointmentCode: String(raw.appointment_code ?? ""),
+      appointmentEventId:
+        typeof raw.appointment_event_id === "string"
+          ? raw.appointment_event_id
+          : null,
+      status: (raw.status as AppointmentStatus | undefined) ?? "no_show",
+      version: Number(raw.version ?? validated.data.expectedVersion + 1),
+      idempotentReplay: Boolean(raw.idempotent_replay),
+      supersededByLaterChanges: Boolean(raw.superseded_by_later_changes),
     },
   };
 }

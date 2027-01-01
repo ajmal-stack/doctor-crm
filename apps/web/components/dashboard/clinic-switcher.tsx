@@ -14,6 +14,7 @@ import { buildDashboardHref } from "@/lib/dashboard/navigation";
 import {
   type ClinicRole,
   getClinicRoleLabel,
+  hasAnyClinicPermission,
   hasClinicPermission,
 } from "@/lib/rbac/permissions";
 
@@ -99,10 +100,18 @@ export function ClinicSwitcher({
           membership.role,
           "schedules.view"
         );
+        const canViewQueuesOnTarget = hasAnyClinicPermission(membership.role, [
+          "queues.view",
+          "queues.view_own",
+        ]);
 
         let destinationPath = currentPath;
         if (currentPath.startsWith("/dashboard/staff") && !canAccessStaffOnTarget) {
           destinationPath = "/dashboard";
+        } else if (currentPath.startsWith("/dashboard/queue")) {
+          destinationPath = canViewQueuesOnTarget
+            ? "/dashboard/queue"
+            : "/dashboard";
         } else if (currentPath.startsWith("/dashboard/appointments/new")) {
           if (canCreateAppointmentOnTarget) {
             destinationPath = "/dashboard/appointments/new";

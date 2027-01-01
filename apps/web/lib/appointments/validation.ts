@@ -401,6 +401,9 @@ export type AppointmentEventType =
   | "created"
   | "rescheduled"
   | "cancelled"
+  | "checked_in"
+  | "check_in_cancelled"
+  | "marked_no_show"
   | "consultation_started"
   | "consultation_completed";
 
@@ -640,6 +643,56 @@ export function resolveAppointmentMutationIdempotencyKey(params: {
   return {
     key: globalThis.crypto.randomUUID(),
     signature: nextSignature,
+  };
+}
+
+export function validateMarkAppointmentNoShowInput(input: {
+  clinicId: string;
+  appointmentId: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+}):
+  | {
+      ok: true;
+      data: {
+        clinicId: string;
+        appointmentId: string;
+        expectedVersion: number;
+        idempotencyKey: string;
+      };
+    }
+  | { ok: false; message: string; fieldErrors: Record<string, string> } {
+  const fieldErrors: Record<string, string> = {};
+
+  if (!isValidLifecycleUuid(input.clinicId)) {
+    fieldErrors.clinicId = "Invalid clinic identifier.";
+  }
+  if (!isValidLifecycleUuid(input.appointmentId)) {
+    fieldErrors.appointmentId = "Invalid appointment identifier.";
+  }
+  if (!isValidLifecycleUuid(input.idempotencyKey)) {
+    fieldErrors.idempotencyKey = "Invalid mutation idempotency key.";
+  }
+  if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) {
+    fieldErrors.expectedVersion = "A valid appointment version is required.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      message: Object.values(fieldErrors)[0] ?? "Invalid no-show request.",
+      fieldErrors,
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      clinicId: input.clinicId.trim(),
+      appointmentId: input.appointmentId.trim(),
+      expectedVersion: input.expectedVersion,
+      idempotencyKey: input.idempotencyKey.trim(),
+    },
   };
 }
 
@@ -952,6 +1005,32 @@ export function evaluatePatientSelfServiceEligibility(params: {
       cancelBlockReason: "Appointment is already cancelled.",
       canReschedule: false,
       rescheduleBlockReason: "Cancelled appointments cannot be rescheduled.",
+      reschedulesRemaining,
+      cancellationDeadlineIso: null,
+      rescheduleDeadlineIso: null,
+    };
+  }
+
+  if (params.status === "checked_in") {
+    return {
+      canCancel: false,
+      cancelBlockReason:
+        "You have already checked in at the clinic desk. Please contact the clinic desk to make changes.",
+      canReschedule: false,
+      rescheduleBlockReason:
+        "Rescheduling is disabled after clinic check-in. Please contact the clinic desk.",
+      reschedulesRemaining,
+      cancellationDeadlineIso: null,
+      rescheduleDeadlineIso: null,
+    };
+  }
+
+  if (params.status === "no_show") {
+    return {
+      canCancel: false,
+      cancelBlockReason: "Appointment was marked as no-show.",
+      canReschedule: false,
+      rescheduleBlockReason: "No-show appointments cannot be rescheduled.",
       reschedulesRemaining,
       cancellationDeadlineIso: null,
       rescheduleDeadlineIso: null,

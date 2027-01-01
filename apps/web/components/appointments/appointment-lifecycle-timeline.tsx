@@ -68,13 +68,16 @@ function formatTimestampShort(iso: string, tz: string): string {
 function getEventTone(eventType: AppointmentEventType): SemanticTone {
   switch (eventType) {
     case "created":
+    case "checked_in":
       return "info";
     case "rescheduled":
+    case "check_in_cancelled":
     case "consultation_started":
       return "warning";
     case "consultation_completed":
       return "success";
     case "cancelled":
+    case "marked_no_show":
       return "error";
   }
 }
@@ -83,6 +86,10 @@ function getEventTitle(eventType: AppointmentEventType): string {
   switch (eventType) {
     case "created":
       return "Appointment Scheduled";
+    case "checked_in":
+      return "Checked In for Queue";
+    case "check_in_cancelled":
+      return "Check-In Undone";
     case "rescheduled":
       return "Appointment Rescheduled";
     case "consultation_started":
@@ -91,18 +98,23 @@ function getEventTitle(eventType: AppointmentEventType): string {
       return "Consultation Completed";
     case "cancelled":
       return "Appointment Cancelled";
+    case "marked_no_show":
+      return "Marked No Show";
   }
 }
 
 function getEventDot(eventType: AppointmentEventType): React.ReactNode {
   switch (eventType) {
     case "created":
+    case "checked_in":
     case "consultation_completed":
       return <CheckCircleOutlined className="text-teal-700" />;
     case "rescheduled":
+    case "check_in_cancelled":
     case "consultation_started":
       return <SwapOutlined className="text-amber-600" />;
     case "cancelled":
+    case "marked_no_show":
       return <CloseCircleOutlined className="text-red-600" />;
   }
 }
