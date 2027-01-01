@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckOutlined,
@@ -65,6 +65,15 @@ export function ClinicOnlineBookingSettingsCard({
   );
 
   const [copiedLink, setCopiedLink] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{
     type: "success" | "error" | "warning";
@@ -79,7 +88,10 @@ export function ClinicOnlineBookingSettingsCard({
         typeof window !== "undefined" ? window.location.origin : "";
       await navigator.clipboard.writeText(`${origin}${bookingPath}`);
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       setCopiedLink(false);
     }

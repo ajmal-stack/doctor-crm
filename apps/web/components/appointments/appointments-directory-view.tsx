@@ -185,46 +185,56 @@ export function AppointmentsDirectoryView({
         : null;
 
       startTransition(async () => {
-        const listRes = await fetchClinicAppointmentsAction({
-          clinicId,
-          startDate: params.start,
-          endDate: params.end,
-          clinicDoctorId: params.doctorId === "all" ? null : params.doctorId,
-          patientId: params.patientId === "all" ? null : params.patientId,
-          status: params.status === "all" ? null : params.status,
-          bookingSource:
-            params.bookingSource === "all" ? null : params.bookingSource,
-          cursor: params.cursor,
-          pageSize: APPOINTMENT_PAGE_SIZE_DEFAULT,
-        });
-
-        if (!coordinatorRef.current.isCurrent(ticket)) {
-          return;
-        }
-
-        if (!listRes.ok || !listRes.data) {
-          setErrorBanner({
-            code: listRes.code,
-            message: listRes.message ?? "Unable to load appointments.",
+        try {
+          const listRes = await fetchClinicAppointmentsAction({
+            clinicId,
+            startDate: params.start,
+            endDate: params.end,
+            clinicDoctorId: params.doctorId === "all" ? null : params.doctorId,
+            patientId: params.patientId === "all" ? null : params.patientId,
+            status: params.status === "all" ? null : params.status,
+            bookingSource:
+              params.bookingSource === "all" ? null : params.bookingSource,
+            cursor: params.cursor,
+            pageSize: APPOINTMENT_PAGE_SIZE_DEFAULT,
           });
-          return;
-        }
 
-        setErrorBanner(null);
-        setRows(listRes.data.rows);
-        setHasMore(listRes.data.hasMore);
-        setNextCursor(listRes.data.nextCursor);
-        setCursorStack(params.nextStack);
-
-        if (summaryTicket) {
-          const sumRes = await fetchAppointmentSummaryAction(clinicId);
-          if (
-            coordinatorRef.current.isCurrent(summaryTicket) &&
-            sumRes.ok &&
-            sumRes.data
-          ) {
-            setSummary(sumRes.data);
+          if (!coordinatorRef.current.isCurrent(ticket)) {
+            return;
           }
+
+          if (!listRes.ok || !listRes.data) {
+            setErrorBanner({
+              code: listRes.code,
+              message: listRes.message ?? "Unable to load appointments.",
+            });
+            return;
+          }
+
+          setErrorBanner(null);
+          setRows(listRes.data.rows);
+          setHasMore(listRes.data.hasMore);
+          setNextCursor(listRes.data.nextCursor);
+          setCursorStack(params.nextStack);
+
+          if (summaryTicket) {
+            const sumRes = await fetchAppointmentSummaryAction(clinicId);
+            if (
+              coordinatorRef.current.isCurrent(summaryTicket) &&
+              sumRes.ok &&
+              sumRes.data
+            ) {
+              setSummary(sumRes.data);
+            }
+          }
+        } catch {
+          if (!coordinatorRef.current.isCurrent(ticket)) {
+            return;
+          }
+          setErrorBanner({
+            code: "FAILED",
+            message: "Unable to load appointments right now.",
+          });
         }
       });
     },

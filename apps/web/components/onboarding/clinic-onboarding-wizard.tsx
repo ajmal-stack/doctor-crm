@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import { Alert, App as AntdApp, Button, Card, Form, Space, Steps, Typography } from "antd";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { LogoutButton } from "@/components/auth/logout-button";
 import {
   checkSlugAvailabilityAction,
@@ -97,6 +97,15 @@ export function ClinicOnboardingWizard({
 
   const inFlightRef = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
+  const applyErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (applyErrorTimerRef.current) {
+        clearTimeout(applyErrorTimerRef.current);
+      }
+    };
+  }, []);
 
   const getIdempotencyKey = () => {
     if (!idempotencyKeyRef.current) {
@@ -256,7 +265,10 @@ export function ClinicOnboardingWizard({
     if (typeof targetStep === "number" && targetStep !== currentStep) {
       const snapshot = syncWizardValues();
       setCurrentStep(targetStep);
-      setTimeout(() => {
+      if (applyErrorTimerRef.current) {
+        clearTimeout(applyErrorTimerRef.current);
+      }
+      applyErrorTimerRef.current = setTimeout(() => {
         form.setFieldsValue(snapshot);
         if (entries.length > 0) {
           form.setFields(entries);

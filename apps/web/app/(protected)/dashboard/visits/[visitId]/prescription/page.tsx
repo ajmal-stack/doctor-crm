@@ -107,8 +107,29 @@ export default async function VisitPrescriptionPrintPage({
     );
   }
 
+  if (!isValidUuid(visitId)) {
+    return (
+      <DashboardShell
+        clinicId={clinic.id}
+        clinicName={clinic.name}
+        clinicSlug={clinic.slug}
+        currentRole={role}
+        memberships={memberships}
+        userFullName={profile.fullName}
+        userEmail={user.email ?? null}
+        userAvatarUrl={profile.avatarUrl}
+      >
+        <ErrorState
+          title="Prescription record not found"
+          description="The requested consultation link is invalid."
+          backHref={buildDashboardHref("/dashboard/appointments", clinic.id)}
+        />
+      </DashboardShell>
+    );
+  }
+
   let targetRxId: string | null = isValidUuid(rxParam) ? rxParam : null;
-  if (!targetRxId && isValidUuid(visitId)) {
+  if (!targetRxId) {
     const visitRes = await loadPatientVisitDetails(supabase, {
       clinicId: clinic.id,
       visitId,
@@ -258,6 +279,27 @@ export default async function VisitPrescriptionPrintPage({
         <ErrorState
           title="Unable to load printable prescription"
           description={rxResult.message}
+          backHref={buildDashboardHref(`/dashboard/visits/${visitId}`, clinic.id)}
+        />
+      </DashboardShell>
+    );
+  }
+
+  if (rxResult.data.visitId !== visitId) {
+    return (
+      <DashboardShell
+        clinicId={clinic.id}
+        clinicName={clinic.name}
+        clinicSlug={clinic.slug}
+        currentRole={role}
+        memberships={memberships}
+        userFullName={profile.fullName}
+        userEmail={user.email ?? null}
+        userAvatarUrl={profile.avatarUrl}
+      >
+        <ErrorState
+          title="Prescription does not belong to this consultation"
+          description="Open the printable prescription directly from the matching consultation record."
           backHref={buildDashboardHref(`/dashboard/visits/${visitId}`, clinic.id)}
         />
       </DashboardShell>

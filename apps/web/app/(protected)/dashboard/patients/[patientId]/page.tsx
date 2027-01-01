@@ -7,10 +7,7 @@ import { AccessDeniedState } from "@/components/rbac/access-denied-state";
 import { authorizeClinicPermission } from "@/lib/auth/guards";
 import { loadUserProfileRecord } from "@/lib/dashboard/data";
 import { buildDashboardHref } from "@/lib/dashboard/navigation";
-import {
-  checkClinicDoctorPatientEligibility,
-  loadClinicPatientDetails,
-} from "@/lib/patients/data";
+import { loadClinicPatientDetails } from "@/lib/patients/data";
 import { isValidUuid } from "@/lib/rbac/invitations";
 import { hasPractitionerClinicalCapability } from "@/lib/rbac/permissions";
 import {
@@ -50,15 +47,17 @@ export default async function PatientDetailPage({
   );
 
   const { supabase, user, memberships, clinic, role } = authResult.context;
-  const profile = await loadUserProfileRecord(supabase, user);
+  const [profile, practitioner] = await Promise.all([
+    loadUserProfileRecord(supabase, user),
+    authResult.authorized
+      ? loadActivePractitionerEligibility(supabase, clinic.id, user.id, role)
+      : Promise.resolve({ eligible: false, clinicDoctorId: null }),
+  ]);
 
   const isDoctorEligible = authResult.authorized
-    ? await checkClinicDoctorPatientEligibility(
-        supabase,
-        clinic.id,
-        user.id,
-        role
-      )
+    ? role === "doctor"
+      ? practitioner.eligible
+      : true
     : false;
 
   if (!authResult.authorized || !isDoctorEligible) {
@@ -101,9 +100,8 @@ export default async function PatientDetailPage({
     );
   }
 
-  const [detailResult, practitioner, clinicalEnabled] = await Promise.all([
+  const [detailResult, clinicalEnabled] = await Promise.all([
     loadClinicPatientDetails(supabase, clinic.id, patientId),
-    loadActivePractitionerEligibility(supabase, clinic.id, user.id, role),
     loadClinicClinicalConsultationEnabled(supabase, clinic.id),
   ]);
 

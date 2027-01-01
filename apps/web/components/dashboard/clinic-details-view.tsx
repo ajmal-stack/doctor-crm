@@ -152,12 +152,17 @@ export function ClinicDetailsView({
       {role === "owner" ? (
         <div className="space-y-6">
           <ClinicOnlineBookingSettingsCard
+            key={clinic.id}
             clinicId={clinic.id}
             clinicSlug={clinic.slug}
             settings={settings}
             globalLaunchEnabled={globalLaunchEnabled}
           />
-          <ClinicAppointmentPoliciesCard clinicId={clinic.id} settings={settings} />
+          <ClinicAppointmentPoliciesCard
+            key={clinic.id}
+            clinicId={clinic.id}
+            settings={settings}
+          />
         </div>
       ) : null}
     </div>

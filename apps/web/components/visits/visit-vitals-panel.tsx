@@ -138,6 +138,11 @@ export function VisitVitalsPanel({
 
         if (!res.ok || !res.data) {
           if (res.code === "STALE_WRITE") {
+            setComposerOpen(false);
+            setFormError(
+              res.message ??
+                "Record was updated in another session. Reload latest state before saving vitals."
+            );
             onStaleVersion(res.currentVersion, res.message);
             return;
           }

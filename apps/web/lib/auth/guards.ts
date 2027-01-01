@@ -310,7 +310,8 @@ export async function getActiveClinicMemberships(
 export async function resolvePostAuthPath(
   supabase: SupabaseClient<Database>,
   userId: string,
-  preferredNext?: string | null
+  preferredNext?: string | null,
+  preloadedAccessState?: ClinicAccessState
 ): Promise<string> {
   const safeNext = preferredNext
     ? sanitizeRedirectPath(preferredNext, "/post-auth")
@@ -325,7 +326,8 @@ export async function resolvePostAuthPath(
     return "/invite/accept";
   }
 
-  const accessState = await getClinicAccessState(supabase, userId);
+  const accessState =
+    preloadedAccessState ?? (await getClinicAccessState(supabase, userId));
 
   if (accessState.status === "patient_only") {
     if (safeNext && safeNext.startsWith("/book/")) {

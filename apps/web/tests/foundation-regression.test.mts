@@ -108,6 +108,7 @@ import {
   CLINICAL_MEDICATION_ROUTES,
   computeBmiPreview,
   evaluateClinicalFeatureVisibility,
+  evaluateConsultationRefreshSync,
   getAmendmentCorrectionTypeLabel,
   getAmendmentSectionLabel,
   resolveVisitMutationIdempotencyKey,
@@ -2147,5 +2148,209 @@ describe("Phase 3.7 clinical consultation validation, vitals, Rx & RBAC", () => 
         "Clinical consultation features are not currently enabled for this clinic."
       );
     }
+  });
+});
+
+describe("Phase 3.8 cross-module integration guards", () => {
+  it("distinguishes vitals-only refreshes from concurrent clinical draft edits", () => {
+    const visitA = "11111111-1111-4111-8111-111111111111";
+    const visitB = "22222222-2222-4222-8222-222222222222";
+    const serverDraftV1 = JSON.stringify({
+      chiefComplaints: "Initial complaint",
+      clinicalAssessment: "Initial assessment",
+    });
+    const serverDraftV2EditedElsewhere = JSON.stringify({
+      chiefComplaints: "Initial complaint",
+      clinicalAssessment: "Updated assessment by Session B",
+    });
+
+    // 1. Vitals-only refresh (draft JSON unchanged on server): preserves dirty edits AND advances version safely
+    assert.deepEqual(
+      evaluateConsultationRefreshSync({
+        prevIdentityKey: `${visitA}:draft`,
+        nextIdentityKey: `${visitA}:draft`,
+        prevBundleKey: `${visitA}:1:draft:2026-12-31T10:00:00Z:2`,
+        nextBundleKey: `${visitA}:2:draft:2026-12-31T10:01:00Z:2`,
+        prevSavedDraftSerialized: serverDraftV1,
+        nextServerDraftSerialized: serverDraftV1,
+        isDirty: true,
+        forceReload: false,
+      }),
+      {
+        identityChanged: false,
+        bundleChanged: true,
+        serverDraftChanged: false,
+        conflictDetected: false,
+        finalizedElsewhereWithUnsavedEdits: false,
+        shouldResetDraftForm: false,
+        shouldAdvanceVisitVersion: true,
+      }
+    );
+
+    // 2. Concurrent clinical draft change in Session B while Session A has unsaved edits:
+    //    MUST preserve Session A's dirty edits, MUST NOT advance local visitVersion, and MUST raise conflict!
+    assert.deepEqual(
+      evaluateConsultationRefreshSync({
+        prevIdentityKey: `${visitA}:draft`,
+        nextIdentityKey: `${visitA}:draft`,
+        prevBundleKey: `${visitA}:1:draft:2026-12-31T10:00:00Z:2`,
+        nextBundleKey: `${visitA}:2:draft:2026-12-31T10:01:00Z:2`,
+        prevSavedDraftSerialized: serverDraftV1,
+        nextServerDraftSerialized: serverDraftV2EditedElsewhere,
+        isDirty: true,
+        forceReload: false,
+      }),
+      {
+        identityChanged: false,
+        bundleChanged: true,
+        serverDraftChanged: true,
+        conflictDetected: true,
+        finalizedElsewhereWithUnsavedEdits: false,
+        shouldResetDraftForm: false,
+        shouldAdvanceVisitVersion: false,
+      }
+    );
+
+    // 3. Clean form syncs normally when server clinical draft advances
+    assert.deepEqual(
+      evaluateConsultationRefreshSync({
+        prevIdentityKey: `${visitA}:draft`,
+        nextIdentityKey: `${visitA}:draft`,
+        prevBundleKey: `${visitA}:1:draft:2026-12-31T10:00:00Z:2`,
+        nextBundleKey: `${visitA}:2:draft:2026-12-31T10:01:00Z:2`,
+        prevSavedDraftSerialized: serverDraftV1,
+        nextServerDraftSerialized: serverDraftV2EditedElsewhere,
+        isDirty: false,
+        forceReload: false,
+      }),
+      {
+        identityChanged: false,
+        bundleChanged: true,
+        serverDraftChanged: true,
+        conflictDetected: false,
+        finalizedElsewhereWithUnsavedEdits: false,
+        shouldResetDraftForm: true,
+        shouldAdvanceVisitVersion: true,
+      }
+    );
+
+    // 4. Explicit "Reload Server Version" clears conflict and adopts Session B's server snapshot
+    assert.deepEqual(
+      evaluateConsultationRefreshSync({
+        prevIdentityKey: `${visitA}:draft`,
+        nextIdentityKey: `${visitA}:draft`,
+        prevBundleKey: `${visitA}:1:draft:2026-12-31T10:00:00Z:2`,
+        nextBundleKey: `${visitA}:2:draft:2026-12-31T10:01:00Z:2`,
+        prevSavedDraftSerialized: serverDraftV1,
+        nextServerDraftSerialized: serverDraftV2EditedElsewhere,
+        isDirty: true,
+        forceReload: true,
+      }),
+      {
+        identityChanged: false,
+        bundleChanged: true,
+        serverDraftChanged: true,
+        conflictDetected: false,
+        finalizedElsewhereWithUnsavedEdits: false,
+        shouldResetDraftForm: true,
+        shouldAdvanceVisitVersion: true,
+      }
+    );
+
+    // 5. Remote finalization while Session A has unsaved edits resets to locked state and flags remote lock
+    assert.deepEqual(
+      evaluateConsultationRefreshSync({
+        prevIdentityKey: `${visitA}:draft`,
+        nextIdentityKey: `${visitA}:finalized`,
+        prevBundleKey: `${visitA}:2:draft:2026-12-31T10:01:00Z:2`,
+        nextBundleKey: `${visitA}:3:finalized:2026-12-31T10:05:00Z:3`,
+        prevSavedDraftSerialized: serverDraftV1,
+        nextServerDraftSerialized: serverDraftV2EditedElsewhere,
+        isDirty: true,
+        forceReload: false,
+      }),
+      {
+        identityChanged: true,
+        bundleChanged: true,
+        serverDraftChanged: true,
+        conflictDetected: false,
+        finalizedElsewhereWithUnsavedEdits: true,
+        shouldResetDraftForm: true,
+        shouldAdvanceVisitVersion: true,
+      }
+    );
+
+    // 6. Visit switch clears previous draft state cleanly without flagging same-visit finalization
+    assert.deepEqual(
+      evaluateConsultationRefreshSync({
+        prevIdentityKey: `${visitA}:draft`,
+        nextIdentityKey: `${visitB}:draft`,
+        prevBundleKey: `${visitA}:1:draft:2026-12-31T10:00:00Z:2`,
+        nextBundleKey: `${visitB}:1:draft:2026-12-31T10:05:00Z:1`,
+        prevSavedDraftSerialized: serverDraftV1,
+        nextServerDraftSerialized: serverDraftV2EditedElsewhere,
+        isDirty: true,
+        forceReload: false,
+      }),
+      {
+        identityChanged: true,
+        bundleChanged: true,
+        serverDraftChanged: true,
+        conflictDetected: false,
+        finalizedElsewhereWithUnsavedEdits: false,
+        shouldResetDraftForm: true,
+        shouldAdvanceVisitVersion: true,
+      }
+    );
+  });
+
+  it("parses PGRST JSON auth/permission codes consistently without HTTP status reliance", () => {
+    const unauth = parseRpcEnvelope(null, {
+      code: "UNAUTHENTICATED",
+      message: "Your session has expired.",
+      details: null,
+    });
+    assert.equal(unauth.ok, false);
+    if (!unauth.ok) {
+      assert.equal(unauth.code, "UNAUTHENTICATED");
+      assert.equal(unauth.status, undefined);
+    }
+
+    const forbidden = parseRpcEnvelope(null, {
+      code: "FORBIDDEN",
+      message: "Clinical history requires an active care relationship.",
+      details: null,
+    });
+    assert.equal(forbidden.ok, false);
+    if (!forbidden.ok) {
+      assert.equal(forbidden.code, "FORBIDDEN");
+      assert.equal(forbidden.status, undefined);
+    }
+  });
+
+  it("enforces cross-module role isolation across scheduling, reception, practitioner, and platform roles", () => {
+    assert.equal(hasClinicPermission("owner", "appointments.reschedule"), true);
+    assert.equal(hasClinicPermission("manager", "appointments.reschedule"), true);
+    assert.equal(hasClinicPermission("receptionist", "appointments.reschedule"), true);
+    assert.equal(hasClinicPermission("doctor", "appointments.reschedule"), false);
+
+    assert.equal(hasClinicPermission("receptionist", "visits.vitals.record"), false);
+    assert.equal(hasClinicPermission("receptionist", "visits.start"), false);
+    assert.equal(hasClinicPermission("owner", "visits.start"), false);
+
+    assert.equal(hasPractitionerClinicalCapability("owner", true, "visits.start"), true);
+    assert.equal(hasPractitionerClinicalCapability("owner", false, "visits.start"), false);
+    assert.equal(hasPractitionerClinicalCapability("doctor", true, "visits.start"), true);
+    assert.equal(hasPractitionerClinicalCapability("doctor", false, "visits.start"), false);
+    assert.equal(hasPractitionerClinicalCapability("manager", true, "visits.start"), false);
+    assert.equal(hasPractitionerClinicalCapability("receptionist", true, "visits.start"), false);
+
+    assert.equal(hasPlatformPermission(true, "platform.audit.view"), true);
+    assert.equal(hasPlatformPermission(false, "platform.audit.view"), false);
+    assert.equal(PLATFORM_PERMISSIONS.includes("clinics.manage" as never), false);
+    assert.equal(isPractitionerEligibleRole("owner"), true);
+    assert.equal(isPractitionerEligibleRole("doctor"), true);
+    assert.equal(isPractitionerEligibleRole("manager"), false);
+    assert.equal(isPractitionerEligibleRole("receptionist"), false);
   });
 });

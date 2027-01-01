@@ -82,6 +82,7 @@ import {
   CLINICAL_MEDICATION_ROUTES,
   CLINICAL_TEXT_LIMITS,
   type DiagnosisDraftInput,
+  evaluateConsultationRefreshSync,
   getAmendmentCorrectionTypeLabel,
   getAmendmentSectionLabel,
   getMedicationRouteLabel,
@@ -207,7 +208,10 @@ export function ConsultationWorkspaceView({
     () => JSON.stringify(initialSnapshot),
     [initialSnapshot]
   );
+  const visitIdentityKey = `${bundle.visit.id}:${bundle.visit.status}`;
   const bundleSyncKey = `${bundle.visit.id}:${bundle.visit.version}:${bundle.visit.status}:${bundle.visit.updatedAt}:${bundle.appointment.version}`;
+  const [syncedIdentityKey, setSyncedIdentityKey] =
+    useState<string>(visitIdentityKey);
   const [syncedKey, setSyncedKey] = useState<string>(bundleSyncKey);
   const [savedSerialized, setSavedSerialized] =
     useState<string>(initialSerialized);
@@ -216,15 +220,9 @@ export function ConsultationWorkspaceView({
   const [apptVersion, setApptVersion] = useState<number>(
     bundle.appointment.version
   );
-
-  // Sync local draft state when server reloads a newer bundle snapshot cleanly.
-  if (bundleSyncKey !== syncedKey) {
-    setSyncedKey(bundleSyncKey);
-    setSavedSerialized(initialSerialized);
-    setForm(initialSnapshot);
-    setVisitVersion(bundle.visit.version);
-    setApptVersion(bundle.appointment.version);
-  }
+  const [draftConflict, setDraftConflict] = useState<{
+    serverVersion: number;
+  } | null>(null);
 
   const isDraft = bundle.visit.status === "draft";
   const canEditDraft = isDraft && bundle.visit.isTreatingPractitioner;
@@ -269,6 +267,55 @@ export function ConsultationWorkspaceView({
     sig: null,
   });
 
+  // Distinguish vitals-only version refreshes from concurrent clinical draft changes
+  // so another session's committed clinical notes can never be silently overwritten.
+  const refreshSyncDecision = evaluateConsultationRefreshSync({
+    prevIdentityKey: syncedIdentityKey,
+    nextIdentityKey: visitIdentityKey,
+    prevBundleKey: syncedKey,
+    nextBundleKey: bundleSyncKey,
+    prevSavedDraftSerialized: savedSerialized,
+    nextServerDraftSerialized: initialSerialized,
+    isDirty,
+  });
+
+  if (
+    refreshSyncDecision.identityChanged ||
+    refreshSyncDecision.bundleChanged
+  ) {
+    setSyncedIdentityKey(visitIdentityKey);
+    setSyncedKey(bundleSyncKey);
+    setApptVersion(bundle.appointment.version);
+
+    if (refreshSyncDecision.shouldAdvanceVisitVersion) {
+      setVisitVersion(bundle.visit.version);
+    }
+
+    if (refreshSyncDecision.shouldResetDraftForm) {
+      setDraftConflict(null);
+      setSavedSerialized(initialSerialized);
+      setForm(initialSnapshot);
+      if (refreshSyncDecision.finalizedElsewhereWithUnsavedEdits) {
+        setFinalizeOpen(false);
+        setBanner({
+          type: "warning",
+          title: "Consultation finalized in another session",
+          description:
+            "Another practitioner session finalized and locked this consultation while you had unsaved draft edits. Draft editing is disabled and the finalized server record is loaded.",
+        });
+      }
+    } else if (refreshSyncDecision.conflictDetected) {
+      setFinalizeOpen(false);
+      setDraftConflict({ serverVersion: bundle.visit.version });
+      setBanner({
+        type: "warning",
+        title: `Concurrent draft conflict detected (server v${bundle.visit.version})`,
+        description: `Another session committed different clinical documentation (v${bundle.visit.version}) while you had unsaved edits from v${visitVersion}. Your unsaved notes stay preserved below, and saving is paused to protect committed server notes. Copy what you need, then click Reload Server Version.`,
+        isStale: true,
+      });
+    }
+  }
+
   const ageSummary = formatPatientAgeSummary(
     bundle.patient.dateOfBirth,
     bundle.patient.approximateBirthYear,
@@ -282,17 +329,41 @@ export function ConsultationWorkspaceView({
   );
 
   const handleStaleConflict = (currentVer?: number, message?: string) => {
+    const resolvedVer = currentVer ?? visitVersion + 1;
+    setFinalizeOpen(false);
+    setDraftConflict({ serverVersion: resolvedVer });
     setBanner({
       type: "warning",
-      title: "Draft was modified elsewhere",
+      title: `Draft conflict detected (server v${resolvedVer})`,
       description:
         message ??
-        `Server version is now v${currentVer ?? visitVersion + 1}. Reload the latest saved state before applying new changes so no documentation is lost.`,
+        `Server version is now v${resolvedVer}. Your unsaved notes remain preserved below, and saving is paused until you reload server state.`,
       isStale: true,
     });
   };
 
+  const handleReloadServerState = () => {
+    draftIdemRef.current = { key: null, sig: null };
+    setDraftConflict(null);
+    setBanner(null);
+    setForm(initialSnapshot);
+    setSavedSerialized(initialSerialized);
+    setVisitVersion(bundle.visit.version);
+    setApptVersion(bundle.appointment.version);
+    router.refresh();
+  };
+
   const handleSaveDraft = (afterSaveCallback?: (newVisitVer: number) => void) => {
+    if (draftConflict) {
+      setBanner({
+        type: "warning",
+        title: `Resolve draft conflict before saving (server v${draftConflict.serverVersion})`,
+        description:
+          "Reload Server Version first so another session's committed clinical changes are not overwritten.",
+        isStale: true,
+      });
+      return;
+    }
     setBanner(null);
     const payload = {
       clinicId,
@@ -441,6 +512,11 @@ export function ConsultationWorkspaceView({
   };
 
   const handleConfirmFinalize = () => {
+    setFinalizeOpen(false);
+    if (draftConflict) {
+      handleStaleConflict(draftConflict.serverVersion);
+      return;
+    }
     if (isDirty) {
       handleSaveDraft((newVer) => runFinalize(newVer));
       return;
@@ -504,7 +580,10 @@ export function ConsultationWorkspaceView({
                   icon={<SaveOutlined />}
                   onClick={() => handleSaveDraft()}
                   loading={isPending}
-                  disabled={!isDirty && savedSerialized === JSON.stringify(form)}
+                  disabled={
+                    Boolean(draftConflict) ||
+                    (!isDirty && savedSerialized === JSON.stringify(form))
+                  }
                 >
                   Save Draft
                 </Button>
@@ -513,6 +592,7 @@ export function ConsultationWorkspaceView({
                   icon={<FileProtectOutlined />}
                   onClick={() => setFinalizeOpen(true)}
                   loading={isPending}
+                  disabled={Boolean(draftConflict)}
                 >
                   Complete & Finalize
                 </Button>
@@ -628,10 +708,7 @@ export function ConsultationWorkspaceView({
                 <Button
                   size="small"
                   icon={<ReloadOutlined />}
-                  onClick={() => {
-                    setBanner(null);
-                    router.refresh();
-                  }}
+                  onClick={handleReloadServerState}
                 >
                   Reload Server Version
                 </Button>
@@ -776,7 +853,7 @@ export function ConsultationWorkspaceView({
             visitId={bundle.visit.id}
             visitVersion={visitVersion}
             timezone={bundle.visit.timezone}
-            canEdit={canEditDraft}
+            canEdit={canEditDraft && !draftConflict}
             vitals={bundle.vitals}
             onVitalsUpdated={(nextVer) => {
               setVisitVersion(nextVer);
@@ -2049,9 +2126,10 @@ export function ConsultationWorkspaceView({
         </div>
       </Modal>
 
-      {canAmend ? (
+      {canAmend && amendOpen ? (
         <VisitAmendmentModal
-          open={amendOpen}
+          key={`${bundle.visit.id}:${visitVersion}:${activeIssuedRx?.id ?? "none"}`}
+          open
           onClose={() => setAmendOpen(false)}
           clinicId={clinicId}
           visitId={bundle.visit.id}

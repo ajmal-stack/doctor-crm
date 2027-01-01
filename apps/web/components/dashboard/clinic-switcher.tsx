@@ -127,6 +127,10 @@ export function ClinicSwitcher({
           destinationPath = canViewSchedulesOnTarget
             ? "/dashboard/schedules"
             : "/dashboard";
+        } else if (currentPath.startsWith("/dashboard/visits/")) {
+          destinationPath = canViewAppointmentsOnTarget
+            ? "/dashboard/appointments"
+            : "/dashboard";
         }
 
         const targetHref = buildDashboardHref(

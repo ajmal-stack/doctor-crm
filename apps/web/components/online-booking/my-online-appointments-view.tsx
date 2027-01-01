@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useTransition } from "react";
+import React, { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -110,30 +110,45 @@ export function MyOnlineAppointmentsView({
     description: string;
   } | null>(null);
 
+  const listRequestSeqRef = useRef(0);
+
   const loadList = (nextMode: "upcoming" | "past", append = false) => {
+    const requestSeq = listRequestSeqRef.current + 1;
+    listRequestSeqRef.current = requestSeq;
     setLoadError(null);
     startListTransition(async () => {
-      const res = await fetchMyOnlineAppointmentsAction({
-        filterMode: nextMode,
-        limit: 25,
-        cursor: append ? pageData.nextCursor : null,
-      });
+      try {
+        const res = await fetchMyOnlineAppointmentsAction({
+          filterMode: nextMode,
+          limit: 25,
+          cursor: append ? pageData.nextCursor : null,
+        });
 
-      if (!res.ok || !res.data) {
-        setLoadError(
-          res.message ?? "Unable to load your online appointments right now."
-        );
-        return;
-      }
+        if (listRequestSeqRef.current !== requestSeq) {
+          return;
+        }
 
-      if (append) {
-        setPageData((prev) => ({
-          rows: [...prev.rows, ...res.data!.rows],
-          hasMore: res.data!.hasMore,
-          nextCursor: res.data!.nextCursor,
-        }));
-      } else {
-        setPageData(res.data);
+        if (!res.ok || !res.data) {
+          setLoadError(
+            res.message ?? "Unable to load your online appointments right now."
+          );
+          return;
+        }
+
+        if (append) {
+          setPageData((prev) => ({
+            rows: [...prev.rows, ...res.data!.rows],
+            hasMore: res.data!.hasMore,
+            nextCursor: res.data!.nextCursor,
+          }));
+        } else {
+          setPageData(res.data);
+        }
+      } catch {
+        if (listRequestSeqRef.current !== requestSeq) {
+          return;
+        }
+        setLoadError("Unable to load your online appointments right now.");
       }
     });
   };
@@ -167,6 +182,11 @@ export function MyOnlineAppointmentsView({
           [appointmentId]: res.data!,
         }));
       }
+    } catch {
+      setHistoryErrors((prev) => ({
+        ...prev,
+        [appointmentId]: "Unable to load appointment history.",
+      }));
     } finally {
       setLoadingHistoryId((curr) => (curr === appointmentId ? null : curr));
     }

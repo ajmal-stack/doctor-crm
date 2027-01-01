@@ -16,6 +16,11 @@ export default async function PostAuthPage() {
     return <PatientPortalIsolationNotice email={user.email ?? ""} />;
   }
 
-  const destination = await resolvePostAuthPath(supabase, user.id);
+  const destination = await resolvePostAuthPath(
+    supabase,
+    user.id,
+    null,
+    accessState
+  );
   redirect(destination);
 }

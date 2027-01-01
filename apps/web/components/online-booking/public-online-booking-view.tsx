@@ -261,44 +261,54 @@ export function PublicOnlineBookingView({
         maxDays: clinicProfile.onlineBookingMaxDays,
         startDate: dateIso,
         endDate: dateIso,
-      }).then((res) => {
-        if (!coordinatorRef.current.isCurrent(ticket)) {
-          return;
-        }
-        setIsLoadingSlots(false);
-        if (!res.ok) {
+      })
+        .then((res) => {
+          if (!coordinatorRef.current.isCurrent(ticket)) {
+            return;
+          }
+          setIsLoadingSlots(false);
+          if (!res.ok) {
+            setSlots([]);
+            setSelectedSlotStartAt(null);
+            setSlotsError(res.message);
+            return;
+          }
+
+          setSlots(res.data);
+          const firstSlot = res.data[0];
+          if (firstSlot) {
+            setDoctors((prev) =>
+              prev.map((d) =>
+                d.clinicDoctorId === docId
+                  ? {
+                      ...d,
+                      consultationFee: firstSlot.consultationFee,
+                      scheduleVersion: firstSlot.scheduleVersion,
+                      appointmentDuration: firstSlot.durationMinutes,
+                    }
+                  : d
+              )
+            );
+          }
+
+          if (preserveSelection && selectedSlotStartAt) {
+            const stillOpen = res.data.some(
+              (s) => s.slotStartAt === selectedSlotStartAt
+            );
+            if (!stillOpen) {
+              setSelectedSlotStartAt(null);
+            }
+          }
+        })
+        .catch(() => {
+          if (!coordinatorRef.current.isCurrent(ticket)) {
+            return;
+          }
+          setIsLoadingSlots(false);
           setSlots([]);
           setSelectedSlotStartAt(null);
-          setSlotsError(res.message);
-          return;
-        }
-
-        setSlots(res.data);
-        const firstSlot = res.data[0];
-        if (firstSlot) {
-          setDoctors((prev) =>
-            prev.map((d) =>
-              d.clinicDoctorId === docId
-                ? {
-                    ...d,
-                    consultationFee: firstSlot.consultationFee,
-                    scheduleVersion: firstSlot.scheduleVersion,
-                    appointmentDuration: firstSlot.durationMinutes,
-                  }
-                : d
-            )
-          );
-        }
-
-        if (preserveSelection && selectedSlotStartAt) {
-          const stillOpen = res.data.some(
-            (s) => s.slotStartAt === selectedSlotStartAt
-          );
-          if (!stillOpen) {
-            setSelectedSlotStartAt(null);
-          }
-        }
-      });
+          setSlotsError("Unable to load available consultation slots right now.");
+        });
     },
     [
       clinicProfile.clinicSlug,

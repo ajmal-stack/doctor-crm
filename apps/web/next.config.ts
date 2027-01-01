@@ -83,6 +83,14 @@ const nextConfig: NextConfig = {
         source: "/verify-email/:path*",
         headers: SENSITIVE_NO_STORE_HEADERS,
       },
+      {
+        source: "/book/:clinicSlug/confirmation/:path*",
+        headers: SENSITIVE_NO_STORE_HEADERS,
+      },
+      {
+        source: "/my-appointments/:path*",
+        headers: SENSITIVE_NO_STORE_HEADERS,
+      },
     ];
   },
   turbopack: {

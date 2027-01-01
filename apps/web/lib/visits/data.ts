@@ -726,50 +726,35 @@ export async function loadPatientVisitHistoryPage(
   });
 
   if (error) {
-    const parsed = parseRpcEnvelope(null, error);
-    if (!parsed.ok && isRateLimitedError(parsed)) {
-      return {
-        ok: false,
-        code: "RATE_LIMITED",
-        message: parsed.message ?? "Too many history requests. Please wait.",
-        retryAfterSeconds: parsed.retryAfterSeconds,
-      };
-    }
     const pgCode =
       error && typeof error === "object" && "code" in error
         ? String((error as { code?: unknown }).code ?? "")
         : "";
-    if (!parsed.ok && parsed.status === 401) {
-      return {
-        ok: false,
-        code: "UNAUTHENTICATED",
-        message: parsed.message ?? "Your session has expired. Please sign in again.",
-      };
-    }
-    if (!parsed.ok && parsed.code === "FEATURE_DISABLED") {
-      return {
-        ok: false,
-        code: "FEATURE_DISABLED",
-        message:
-          parsed.message ??
-          "Clinical consultation features are not currently enabled for this clinic.",
-      };
-    }
-    if (pgCode === "42501" || (!parsed.ok && parsed.status === 403)) {
+    if (pgCode === "42501") {
       return {
         ok: false,
         code: "FORBIDDEN",
         message:
-          (!parsed.ok ? parsed.message : null) ??
+          (error &&
+          typeof error === "object" &&
+          "message" in error &&
+          typeof (error as { message?: unknown }).message === "string"
+            ? (error as { message: string }).message
+            : null) ??
           "Clinical history requires an active care relationship in this clinic.",
       };
+    }
+    const parsed = parseRpcEnvelope(null, error);
+    if (!parsed.ok) {
+      return mapVisitEnvelopeReadError(
+        parsed,
+        "Unable to load patient clinical visit history."
+      );
     }
     return {
       ok: false,
       code: "FAILED",
-      message:
-        (!parsed.ok ? parsed.message : null) ??
-        "Unable to load patient clinical visit history.",
+      message: "Unable to load patient clinical visit history.",
     };
   }
 

@@ -124,6 +124,7 @@ export default async function StaffManagementPage({
       userAvatarUrl={profile.avatarUrl}
     >
       <StaffManagementView
+        key={clinic.id}
         clinic={clinic}
         currentUserId={user.id}
         currentRole={role}

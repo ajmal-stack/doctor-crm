@@ -107,6 +107,7 @@ export function DoctorEditView({
           description={`Applies exclusively to ${clinicName}.`}
         >
           <ClinicDoctorConfigForm
+            key={`${doctor.clinicDoctorId}:${doctor.scheduleVersion}`}
             clinicId={clinicId}
             clinicDoctorId={doctor.clinicDoctorId}
             clinicName={clinicName}

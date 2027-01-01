@@ -202,7 +202,7 @@ export default async function AppointmentDetailPage({
         currentRole={role}
         appointment={detailResult.data}
         clinicToday={clinicToday}
-        maxAdvanceDays={clinic.clinic_settings?.online_booking_max_days ?? 90}
+        maxAdvanceDays={90}
         initialHistory={historyResult.ok ? historyResult.data : []}
         historyError={historyResult.ok ? null : historyResult.message}
         visitStub={visitStub}

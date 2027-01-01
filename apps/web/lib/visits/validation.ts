@@ -1253,3 +1253,93 @@ export function evaluateClinicalFeatureVisibility(params: {
     showDisabledNotice: false,
   };
 }
+
+export interface ConsultationRefreshSyncDecision {
+  identityChanged: boolean;
+  bundleChanged: boolean;
+  serverDraftChanged: boolean;
+  conflictDetected: boolean;
+  finalizedElsewhereWithUnsavedEdits: boolean;
+  shouldResetDraftForm: boolean;
+  shouldAdvanceVisitVersion: boolean;
+}
+
+/**
+ * Distinguishes vitals-only server refreshes from concurrent clinical draft edits.
+ * Preserves unsaved local draft typing when only vitals changed, while blocking silent
+ * version advancement and flagging an explicit conflict whenever server draft notes
+ * diverged concurrently.
+ */
+export function evaluateConsultationRefreshSync(params: {
+  prevIdentityKey: string;
+  nextIdentityKey: string;
+  prevBundleKey: string;
+  nextBundleKey: string;
+  prevSavedDraftSerialized: string;
+  nextServerDraftSerialized: string;
+  isDirty: boolean;
+  forceReload?: boolean;
+}): ConsultationRefreshSyncDecision {
+  const identityChanged = params.prevIdentityKey !== params.nextIdentityKey;
+  const bundleChanged = params.prevBundleKey !== params.nextBundleKey;
+  const serverDraftChanged =
+    params.prevSavedDraftSerialized !== params.nextServerDraftSerialized;
+
+  const [prevVisitId, prevStatus] = params.prevIdentityKey.split(":");
+  const [nextVisitId, nextStatus] = params.nextIdentityKey.split(":");
+  const finalizedElsewhereWithUnsavedEdits =
+    prevVisitId === nextVisitId &&
+    prevStatus === "draft" &&
+    nextStatus === "finalized" &&
+    params.isDirty;
+
+  if (identityChanged) {
+    return {
+      identityChanged,
+      bundleChanged,
+      serverDraftChanged,
+      conflictDetected: false,
+      finalizedElsewhereWithUnsavedEdits,
+      shouldResetDraftForm: true,
+      shouldAdvanceVisitVersion: true,
+    };
+  }
+
+  if (!bundleChanged && !params.forceReload) {
+    return {
+      identityChanged: false,
+      bundleChanged: false,
+      serverDraftChanged,
+      conflictDetected: false,
+      finalizedElsewhereWithUnsavedEdits: false,
+      shouldResetDraftForm: false,
+      shouldAdvanceVisitVersion: false,
+    };
+  }
+
+  if (Boolean(params.forceReload) || !params.isDirty) {
+    return {
+      identityChanged: false,
+      bundleChanged,
+      serverDraftChanged,
+      conflictDetected: false,
+      finalizedElsewhereWithUnsavedEdits: false,
+      shouldResetDraftForm: true,
+      shouldAdvanceVisitVersion: true,
+    };
+  }
+
+  // Dirty local draft during a same-visit refresh:
+  // If remote clinical draft notes changed concurrently, NEVER bump local visitVersion
+  // (doing so would allow the dirty Save Draft to silently overwrite remote edits).
+  const conflictDetected = serverDraftChanged;
+  return {
+    identityChanged: false,
+    bundleChanged,
+    serverDraftChanged,
+    conflictDetected,
+    finalizedElsewhereWithUnsavedEdits: false,
+    shouldResetDraftForm: false,
+    shouldAdvanceVisitVersion: !conflictDetected,
+  };
+}

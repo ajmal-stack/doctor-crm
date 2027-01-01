@@ -100,26 +100,37 @@ export function QuickWalkInPatientPanel({
 
     const timer = setTimeout(async () => {
       setIsCheckingDuplicates(true);
-      const res = await checkPatientDuplicatesAction({
-        clinicId,
-        fullName: cleanName || null,
-        phone: cleanPhone,
-        dateOfBirth: canCheckNameDob ? cleanDob : null,
-      });
-      if (
-        cancelled ||
-        !isMountedRef.current ||
-        duplicateSeqRef.current !== seq
-      ) {
-        return;
-      }
-      setIsCheckingDuplicates(false);
-      if (!res.ok) {
-        return;
-      }
-      setDuplicates(res.data ?? []);
-      if ((res.data ?? []).length === 0) {
-        setConfirmSeparateRecord(false);
+      try {
+        const res = await checkPatientDuplicatesAction({
+          clinicId,
+          fullName: cleanName || null,
+          phone: cleanPhone,
+          dateOfBirth: canCheckNameDob ? cleanDob : null,
+        });
+        if (
+          cancelled ||
+          !isMountedRef.current ||
+          duplicateSeqRef.current !== seq
+        ) {
+          return;
+        }
+        if (!res.ok) {
+          return;
+        }
+        setDuplicates(res.data ?? []);
+        if ((res.data ?? []).length === 0) {
+          setConfirmSeparateRecord(false);
+        }
+      } catch {
+        // Ignore transient network errors during optional background duplicate preview.
+      } finally {
+        if (
+          !cancelled &&
+          isMountedRef.current &&
+          duplicateSeqRef.current === seq
+        ) {
+          setIsCheckingDuplicates(false);
+        }
       }
     }, 350);
 

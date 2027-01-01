@@ -222,6 +222,7 @@ export default async function ClinicalVisitPage({
       userAvatarUrl={profile.avatarUrl}
     >
       <ConsultationWorkspaceView
+        key={`${clinic.id}:${visitResult.data.visit.id}`}
         clinicId={clinic.id}
         clinicName={clinic.name}
         currentRole={role}

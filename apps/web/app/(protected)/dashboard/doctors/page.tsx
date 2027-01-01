@@ -82,6 +82,7 @@ export default async function DoctorsPage({
       userAvatarUrl={profile.avatarUrl}
     >
       <DoctorsDirectoryView
+        key={clinic.id}
         clinicId={clinic.id}
         clinicName={clinic.name}
         currentRole={role}

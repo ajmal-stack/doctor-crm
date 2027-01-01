@@ -230,54 +230,68 @@ export function AppointmentBookingView({
         clinicDoctorId: docId,
         startDate: dateIso,
         endDate: dateIso,
-      }).then((res) => {
-        if (!coordinatorRef.current.isCurrent(ticket)) {
-          return;
-        }
-        setIsLoadingSlots(false);
-        if (!res.ok || !res.data) {
-          setSlots([]);
-          setSelectedSlotStartAt(null);
-          setSlotsError({
-            code: res.code,
-            message: res.message ?? "Unable to load available consultation slots.",
-          });
-          return;
-        }
-
-        const nextInfo = res.data.doctorInfo;
-        setDoctorOverrides((prev) => ({
-          ...prev,
-          [docId]: {
-            consultationFee: nextInfo.consultationFee,
-            appointmentDuration: nextInfo.appointmentDuration,
-            scheduleVersion: nextInfo.scheduleVersion,
-            currency: nextInfo.currency,
-            isBookable: nextInfo.isBookable,
-          },
-        }));
-
-        if (!nextInfo.isBookable) {
-          setSlots([]);
-          setSelectedSlotStartAt(null);
-          setSlotsError({
-            code: "DOCTOR_UNAVAILABLE",
-            message:
-              "This doctor association is no longer active for appointment booking.",
-          });
-          return;
-        }
-
-        setSlots(res.data.slots);
-        if (preserveSelection && selectedSlotStartAt) {
-          const stillOpen = res.data.slots.some(
-            (s) => s.slotStartAt === selectedSlotStartAt
-          );
-          if (!stillOpen) {
-            setSelectedSlotStartAt(null);
+      })
+        .then((res) => {
+          if (!coordinatorRef.current.isCurrent(ticket)) {
+            return;
           }
-        }
-      });
+          setIsLoadingSlots(false);
+          if (!res.ok || !res.data) {
+            setSlots([]);
+            setSelectedSlotStartAt(null);
+            setSlotsError({
+              code: res.code,
+              message:
+                res.message ?? "Unable to load available consultation slots.",
+            });
+            return;
+          }
+
+          const nextInfo = res.data.doctorInfo;
+          setDoctorOverrides((prev) => ({
+            ...prev,
+            [docId]: {
+              consultationFee: nextInfo.consultationFee,
+              appointmentDuration: nextInfo.appointmentDuration,
+              scheduleVersion: nextInfo.scheduleVersion,
+              currency: nextInfo.currency,
+              isBookable: nextInfo.isBookable,
+            },
+          }));
+
+          if (!nextInfo.isBookable) {
+            setSlots([]);
+            setSelectedSlotStartAt(null);
+            setSlotsError({
+              code: "DOCTOR_UNAVAILABLE",
+              message:
+                "This doctor association is no longer active for appointment booking.",
+            });
+            return;
+          }
+
+          setSlots(res.data.slots);
+          if (preserveSelection && selectedSlotStartAt) {
+            const stillOpen = res.data.slots.some(
+              (s) => s.slotStartAt === selectedSlotStartAt
+            );
+            if (!stillOpen) {
+              setSelectedSlotStartAt(null);
+            }
+          }
+        })
+        .catch(() => {
+          if (!coordinatorRef.current.isCurrent(ticket)) {
+            return;
+          }
+          setIsLoadingSlots(false);
+          setSlots([]);
+          setSelectedSlotStartAt(null);
+          setSlotsError({
+            code: "FAILED",
+            message: "Unable to load available consultation slots right now.",
+          });
+        });
     },
     [clinicId, clinicToday, maxDate, selectedSlotStartAt]
   );

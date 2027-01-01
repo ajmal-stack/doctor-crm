@@ -180,33 +180,52 @@ export function PatientForm({
 
     const timer = setTimeout(async () => {
       setIsCheckingDuplicates(true);
-      const res = await checkPatientDuplicatesAction({
-        clinicId: requestClinicId,
-        fullName: cleanName || null,
-        phone: cleanPhone,
-        dateOfBirth: canCheckNameDob ? cleanDob : null,
-      });
-      if (
-        cancelled ||
-        !isMountedRef.current ||
-        activeClinicIdRef.current !== requestClinicId ||
-        duplicateSeqRef.current !== requestSeq
-      ) {
-        return;
-      }
-      setIsCheckingDuplicates(false);
-      if (!res.ok) {
-        setDuplicateCheckNote(
-          res.code === "RATE_LIMITED"
-            ? (res.message ?? "Duplicate lookup temporarily rate-limited.")
-            : null
-        );
-        return;
-      }
-      setDuplicates(res.data ?? []);
-      setDuplicateCheckNote(null);
-      if ((res.data ?? []).length === 0) {
-        setConfirmSharedOrNew(false);
+      try {
+        const res = await checkPatientDuplicatesAction({
+          clinicId: requestClinicId,
+          fullName: cleanName || null,
+          phone: cleanPhone,
+          dateOfBirth: canCheckNameDob ? cleanDob : null,
+        });
+        if (
+          cancelled ||
+          !isMountedRef.current ||
+          activeClinicIdRef.current !== requestClinicId ||
+          duplicateSeqRef.current !== requestSeq
+        ) {
+          return;
+        }
+        if (!res.ok) {
+          setDuplicateCheckNote(
+            res.code === "RATE_LIMITED"
+              ? (res.message ?? "Duplicate lookup temporarily rate-limited.")
+              : null
+          );
+          return;
+        }
+        setDuplicates(res.data ?? []);
+        setDuplicateCheckNote(null);
+        if ((res.data ?? []).length === 0) {
+          setConfirmSharedOrNew(false);
+        }
+      } catch {
+        if (
+          !cancelled &&
+          isMountedRef.current &&
+          activeClinicIdRef.current === requestClinicId &&
+          duplicateSeqRef.current === requestSeq
+        ) {
+          setDuplicateCheckNote(null);
+        }
+      } finally {
+        if (
+          !cancelled &&
+          isMountedRef.current &&
+          activeClinicIdRef.current === requestClinicId &&
+          duplicateSeqRef.current === requestSeq
+        ) {
+          setIsCheckingDuplicates(false);
+        }
       }
     }, 450);
 
@@ -222,30 +241,47 @@ export function PatientForm({
     duplicateSeqRef.current = requestSeq;
     setIsCheckingDuplicates(true);
     setDuplicateCheckNote(null);
-    const res = await checkPatientDuplicatesAction({
-      clinicId: requestClinicId,
-      fullName: fullName.trim() || null,
-      phone: phone.trim() || null,
-      dateOfBirth: ageMode === "dob" && dateOfBirth ? dateOfBirth : null,
-    });
-    if (
-      !isMountedRef.current ||
-      activeClinicIdRef.current !== requestClinicId ||
-      duplicateSeqRef.current !== requestSeq
-    ) {
-      return;
-    }
-    setIsCheckingDuplicates(false);
-    if (!res.ok) {
-      setDuplicateCheckNote(
-        res.message ?? "Unable to check duplicates right now."
-      );
-      return;
-    }
-    const list = res.data ?? [];
-    setDuplicates(list);
-    if (list.length === 0) {
-      setDuplicateCheckNote("No potential duplicate patient records found.");
+    try {
+      const res = await checkPatientDuplicatesAction({
+        clinicId: requestClinicId,
+        fullName: fullName.trim() || null,
+        phone: phone.trim() || null,
+        dateOfBirth: ageMode === "dob" && dateOfBirth ? dateOfBirth : null,
+      });
+      if (
+        !isMountedRef.current ||
+        activeClinicIdRef.current !== requestClinicId ||
+        duplicateSeqRef.current !== requestSeq
+      ) {
+        return;
+      }
+      if (!res.ok) {
+        setDuplicateCheckNote(
+          res.message ?? "Unable to check duplicates right now."
+        );
+        return;
+      }
+      const list = res.data ?? [];
+      setDuplicates(list);
+      if (list.length === 0) {
+        setDuplicateCheckNote("No potential duplicate patient records found.");
+      }
+    } catch {
+      if (
+        isMountedRef.current &&
+        activeClinicIdRef.current === requestClinicId &&
+        duplicateSeqRef.current === requestSeq
+      ) {
+        setDuplicateCheckNote("Unable to check duplicates right now.");
+      }
+    } finally {
+      if (
+        isMountedRef.current &&
+        activeClinicIdRef.current === requestClinicId &&
+        duplicateSeqRef.current === requestSeq
+      ) {
+        setIsCheckingDuplicates(false);
+      }
     }
   };
 

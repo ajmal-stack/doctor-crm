@@ -145,37 +145,55 @@ export function DoctorScheduleWorkspace({
       const nextSlotEnd = opts?.sEnd ?? slotEndDate;
 
       setSlotsLoading(true);
-      const res = await fetchDoctorExceptionsAndSlotsAction({
-        clinicId: excTicket.clinicId,
-        clinicDoctorId: excTicket.doctorId,
-        exceptionStartDate: nextExcStart,
-        exceptionEndDate: nextExcEnd,
-        slotStartDate: nextSlotStart,
-        slotEndDate: nextSlotEnd,
-      });
+      try {
+        const res = await fetchDoctorExceptionsAndSlotsAction({
+          clinicId: excTicket.clinicId,
+          clinicDoctorId: excTicket.doctorId,
+          exceptionStartDate: nextExcStart,
+          exceptionEndDate: nextExcEnd,
+          slotStartDate: nextSlotStart,
+          slotEndDate: nextSlotEnd,
+        });
 
-      if (coordinator.isCurrent(excTicket)) {
-        if (res.exceptionsResult.ok) {
-          setExceptionsData(res.exceptionsResult.data);
-          setExceptionsError(null);
-        } else {
+        if (coordinator.isCurrent(excTicket)) {
+          if (res.exceptionsResult.ok) {
+            setExceptionsData(res.exceptionsResult.data);
+            setExceptionsError(null);
+          } else {
+            setExceptionsError({
+              code: res.exceptionsResult.code,
+              message: res.exceptionsResult.message,
+            });
+          }
+        }
+
+        if (coordinator.isCurrent(slotTicket)) {
+          if (res.slotsResult.ok) {
+            setSlots(res.slotsResult.data);
+            setSlotsError(null);
+          } else {
+            setSlotsError({
+              code: res.slotsResult.code,
+              message: res.slotsResult.message,
+            });
+          }
+        }
+      } catch {
+        if (coordinator.isCurrent(excTicket)) {
           setExceptionsError({
-            code: res.exceptionsResult.code,
-            message: res.exceptionsResult.message,
+            code: "FAILED",
+            message: "Unable to load schedule exceptions right now.",
           });
         }
-      }
-
-      if (coordinator.isCurrent(slotTicket)) {
-        setSlotsLoading(false);
-        if (res.slotsResult.ok) {
-          setSlots(res.slotsResult.data);
-          setSlotsError(null);
-        } else {
+        if (coordinator.isCurrent(slotTicket)) {
           setSlotsError({
-            code: res.slotsResult.code,
-            message: res.slotsResult.message,
+            code: "FAILED",
+            message: "Unable to load schedule slots right now.",
           });
+        }
+      } finally {
+        if (coordinator.isCurrent(slotTicket)) {
+          setSlotsLoading(false);
         }
       }
     },
@@ -194,58 +212,64 @@ export function DoctorScheduleWorkspace({
     const slotTicket = coordinator.begin("slots");
 
     startReload(async () => {
-      const [schedRes, winRes] = await Promise.all([
-        fetchClinicDoctorScheduleAction({
-          clinicId: scope.clinicId,
-          clinicDoctorId: scope.doctorId,
-        }),
-        fetchDoctorExceptionsAndSlotsAction({
-          clinicId: scope.clinicId,
-          clinicDoctorId: scope.doctorId,
-          exceptionStartDate: exceptionsData.startDate,
-          exceptionEndDate: exceptionsData.endDate,
-          slotStartDate,
-          slotEndDate,
-        }),
-      ]);
+      try {
+        const [schedRes, winRes] = await Promise.all([
+          fetchClinicDoctorScheduleAction({
+            clinicId: scope.clinicId,
+            clinicDoctorId: scope.doctorId,
+          }),
+          fetchDoctorExceptionsAndSlotsAction({
+            clinicId: scope.clinicId,
+            clinicDoctorId: scope.doctorId,
+            exceptionStartDate: exceptionsData.startDate,
+            exceptionEndDate: exceptionsData.endDate,
+            slotStartDate,
+            slotEndDate,
+          }),
+        ]);
 
-      if (!coordinator.isScopeCurrent(scope)) {
-        return;
-      }
+        if (!coordinator.isScopeCurrent(scope)) {
+          return;
+        }
 
-      if (schedRes.ok) {
-        setSchedule(schedRes.data);
-        setStaleMessage(null);
-        setReloadNonce((n) => n + 1);
-      } else {
-        setStaleMessage(schedRes.message);
-      }
-
-      if (coordinator.isCurrent(excTicket)) {
-        if (winRes.exceptionsResult.ok) {
-          setExceptionsData(winRes.exceptionsResult.data);
-          setExceptionsError(null);
+        if (schedRes.ok) {
+          setSchedule(schedRes.data);
+          setStaleMessage(null);
+          setReloadNonce((n) => n + 1);
         } else {
-          setExceptionsError({
-            code: winRes.exceptionsResult.code,
-            message: winRes.exceptionsResult.message,
-          });
+          setStaleMessage(schedRes.message);
+        }
+
+        if (coordinator.isCurrent(excTicket)) {
+          if (winRes.exceptionsResult.ok) {
+            setExceptionsData(winRes.exceptionsResult.data);
+            setExceptionsError(null);
+          } else {
+            setExceptionsError({
+              code: winRes.exceptionsResult.code,
+              message: winRes.exceptionsResult.message,
+            });
+          }
+        }
+
+        if (coordinator.isCurrent(slotTicket)) {
+          if (winRes.slotsResult.ok) {
+            setSlots(winRes.slotsResult.data);
+            setSlotsError(null);
+          } else {
+            setSlotsError({
+              code: winRes.slotsResult.code,
+              message: winRes.slotsResult.message,
+            });
+          }
+        }
+
+        router.refresh();
+      } catch {
+        if (coordinator.isScopeCurrent(scope)) {
+          setStaleMessage("Unable to reload doctor schedule right now.");
         }
       }
-
-      if (coordinator.isCurrent(slotTicket)) {
-        if (winRes.slotsResult.ok) {
-          setSlots(winRes.slotsResult.data);
-          setSlotsError(null);
-        } else {
-          setSlotsError({
-            code: winRes.slotsResult.code,
-            message: winRes.slotsResult.message,
-          });
-        }
-      }
-
-      router.refresh();
     });
   };
 
